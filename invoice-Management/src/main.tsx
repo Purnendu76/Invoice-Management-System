@@ -11,7 +11,7 @@ import { ModalsProvider } from "@mantine/modals";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <MantineProvider >
+    <MantineProvider defaultColorScheme="auto">
       <LoadingProvider children={undefined} />
       <Notifications position="top-center" />
       <ModalsProvider />

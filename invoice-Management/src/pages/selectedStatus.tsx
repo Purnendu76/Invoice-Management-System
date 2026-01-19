@@ -7,35 +7,36 @@ import {
   Badge,
   Button,
   Group,
-  Paper,
   Text,
   LoadingOverlay,
   Stack,
-  TextInput,
-  ActionIcon,
   Grid,
   Card,
   Box,
-  ScrollArea,
-  Select,
+  Pagination,
 } from "@mantine/core";
-import { IconArrowLeft, IconSearch, IconEye } from "@tabler/icons-react";
+import { IconArrowLeft } from "@tabler/icons-react";
 import axios from "axios";
 import Cookies from "js-cookie";
 import { notifyError } from "../lib/utils/notify";
+import DashboardFilters from "../components/DashboardFilters";
 
-import {
-  ResponsiveContainer,
-  BarChart as ReBarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  Legend,
-  CartesianGrid,
-  AreaChart,
-  Area,
-} from "recharts";
+function getFinancialYearOptions(currentYear = 2025, count = 5) {
+  const options = [{ value: 'all', label: 'Select Financial Year', range: null }];
+  for (let i = 0; i < count; i++) {
+    const startYear = currentYear - i;
+    const endYear = startYear + 1;
+    const label = `FY ${startYear}-${String(endYear).slice(-2)}`;
+    const range = [
+      new Date(`${startYear}-04-01T00:00:00.000Z`),
+      new Date(`${endYear}-03-31T23:59:59.999Z`)
+    ];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    options.push({ value: `${startYear}-${endYear}`, label, range } as any);
+  }
+  return options;
+}
+const financialYearOptions = getFinancialYearOptions(2025, 5);
 
 interface InvoiceData {
   id: string;
@@ -61,10 +62,11 @@ function formatDateToLong(dateInput: Date | string | null | undefined): string {
   return `${day} ${month} ${year}`;
 }
 
+// Format rupee values
 const formatMoney = (val: number | null | undefined): string => {
   const n = Number(val ?? 0);
-  if (isNaN(n) || n <= 0) return "0.00";
-  return n.toFixed(2);
+  if (isNaN(n)) return "0.00";
+  return n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 
 export default function SelectedStatus() {
@@ -73,41 +75,71 @@ export default function SelectedStatus() {
 
   const statusParam = searchParams.get("status");
   const projectParam = searchParams.get("project");
+  const stateParam = searchParams.get("state");
+  const financialYearParam = searchParams.get("financialYear");
+  const dateRangeParam = searchParams.get("dateRange");
 
   const [invoices, setInvoices] = useState<InvoiceData[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
-  const [projectFilterValue, setProjectFilterValue] = useState<string | null>(projectParam || null);
-  const [statusFilterValue, setStatusFilterValue] = useState<string | null>(statusParam || null);
+  
+  // Refactored State for DashboardFilters
+  const [project, setProject] = useState(projectParam || 'All Projects');
+  const [state, setState] = useState(stateParam || 'All States');
+  const [financialYear, setFinancialYear] = useState(financialYearParam || 'all');
+  const [statusFilter, setStatusFilter] = useState<string[]>(statusParam ? [statusParam] : ['all']);
+  
+  const initialDateRange: [Date | null, Date | null] = useMemo(() => {
+    if (dateRangeParam) {
+      const parts = dateRangeParam.split(',');
+      if (parts.length === 2) {
+        const start = new Date(parts[0]);
+        const end = new Date(parts[1]);
+        if (!isNaN(start.getTime()) && !isNaN(end.getTime())) {
+          return [start, end];
+        }
+      }
+    }
+    return [null, null];
+  }, [dateRangeParam]);
 
-  // Build unique project options from invoices
-  const projectOptions = useMemo(() => {
-    return Array.from(
-      new Set(
-        invoices.flatMap((inv) =>
-          Array.isArray(inv.project)
-            ? inv.project
-            : inv.project
-            ? [inv.project]
-            : []
-        )
-      )
-    ).map((p) => ({ value: p as string, label: p as string }));
-  }, [invoices]);
+  const [dateRange, setDateRange] = useState<[Date | null, Date | null]>(initialDateRange);
 
-  const statusOptions = [
-    { value: "Paid", label: "Paid" },
-    { value: "Under process", label: "Under Process" },
-    { value: "Credit Note Issued", label: "Credit Note Issued" },
-    { value: "Cancelled", label: "Cancelled" },
-  ];
+  // Derived Options
+  const projectOptions = Array.from(new Set(invoices.flatMap(inv => Array.isArray(inv.project) ? inv.project : inv.project ? [inv.project] : []))).sort().map(p => String(p));
+  const stateOptions = Array.from(new Set(invoices.map((inv: any) => inv.state).filter(Boolean))).sort().map(s => String(s));
+  const statusOptionsList = [{ value: 'all', label: 'Status' }, ...['Paid', 'Cancelled', 'Under process', 'Credit Note Issued'].map(s => ({ value: s, label: s }))];
+
+  // Bill Category State
+  const billCategoryParam = searchParams.get("billCategory") || "";
+  const [billCategory, setBillCategory] = useState(billCategoryParam);
+  const billCategoryOptions = ['', 'Service', 'Supply', 'ROW', 'AMC', 'Restoration Service', 'Restoration Supply', 'Restoration Row', 'Spares', 'Training'];
+
+  // Derived: Is Filter Active
+  const isFilterActive = (
+    project !== 'All Projects' ||
+    state !== 'All States' ||
+    financialYear !== 'all' ||
+    billCategory !== '' ||
+    (statusFilter.length > 0 && statusFilter[0] !== 'all') ||
+    (dateRange[0] !== null)
+  );
+
+  const handleClearFilters = () => {
+    setProject('All Projects');
+    setState('All States');
+    setFinancialYear('all');
+    setStatusFilter(['all']);
+    setDateRange([null, null]);
+    setBillCategory('');
+  };
+
 
   useEffect(() => {
     const fetchInvoices = async () => {
       try {
         const token = Cookies.get("token");
         const res = await axios.get("/api/v1/invoices", {
-          headers: { Authorization: `Bearer ${token}` },
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
         });
         const allInvoices = Array.isArray(res.data) ? res.data : [];
         setInvoices(
@@ -127,20 +159,80 @@ export default function SelectedStatus() {
   const filteredInvoices = useMemo(() => {
     return invoices
       .filter((inv) => {
-        const matchesSearch = inv.invoiceNumber.toLowerCase().includes(search.toLowerCase());
-        const matchesProject = projectFilterValue
-          ? (Array.isArray(inv.project)
-              ? inv.project.some((p) => p.toLowerCase() === projectFilterValue.toLowerCase())
-              : inv.project?.toLowerCase() === projectFilterValue.toLowerCase())
-          : true;
-        const matchesStatus = statusFilterValue
-          ? inv.status?.toLowerCase() === statusFilterValue.toLowerCase()
-          : true;
-        return matchesSearch && matchesProject && matchesStatus;
+        let match = true;
+
+        // Project Filter
+        if (project !== 'All Projects') {
+           const p = project.toLowerCase();
+           if (Array.isArray(inv.project)) {
+             if (!inv.project.some((ip: any) => String(ip).toLowerCase() === p)) match = false;
+           } else {
+             if (String(inv.project || '').toLowerCase() !== p) match = false;
+           }
+        }
+
+        // State Filter
+        // Note: InvoiceData interface didn't have 'state', but assuming API returns it or we treat it as any.
+        // If strict type needed, we might need to update Interface or cast.
+        if (state !== 'All States' && (inv as any).state !== state) match = false;
+        
+        // Bill Category Filter
+        if (billCategory && inv.mybillCategory !== billCategory) match = false;
+
+        // Status Filter
+        if (!(statusFilter.includes('all') || statusFilter.length === 0)) {
+          const invStatus = String(inv.status || '').trim();
+          if (!statusFilter.some(s => s.toLowerCase() === invStatus.toLowerCase())) match = false;
+        }
+
+        // Financial Year Filter
+        if (financialYear !== 'all') {
+             // eslint-disable-next-line @typescript-eslint/no-explicit-any
+             const fy = financialYearOptions.find(opt => opt.value === financialYear) as any;
+             if (fy && fy.range) {
+               const range = fy.range as Date[];
+               const invDate = inv.invoiceDate ? new Date(inv.invoiceDate).getTime() : null;
+               if (!invDate || isNaN(invDate)) {
+                    match = false; 
+               } else {
+                   if (invDate < range[0].getTime() || invDate > range[1].getTime()) match = false;
+               }
+             }
+        }
+
+        // Date Range Filter
+        if (dateRange[0] && dateRange[1]) {
+          const invDate = inv.invoiceDate ? new Date(inv.invoiceDate) : null;
+          if (!invDate || isNaN(invDate.getTime())) {
+              // fail
+          } else {
+              const start = new Date(dateRange[0]);
+              start.setHours(0, 0, 0, 0);
+              const end = new Date(dateRange[1]);
+              end.setHours(23, 59, 59, 999);
+              if (invDate < start || invDate > end) match = false;
+           }
+        }
+
+        return match;
       })
       .slice()
       .sort((a, b) => b.invoiceDate && a.invoiceDate ? new Date(b.invoiceDate).getTime() - new Date(a.invoiceDate).getTime() : 0);
-  }, [invoices, search, projectFilterValue, statusFilterValue]);
+  }, [invoices, project, state, financialYear, statusFilter, dateRange, billCategory]);
+
+  // Update URL query params on filter change
+  useEffect(() => {
+    const params = new URLSearchParams();
+    if (project !== 'All Projects') params.set("project", project);
+    if (state !== 'All States') params.set("state", state);
+    if (statusFilter.length > 0 && statusFilter[0] !== 'all') params.set("status", statusFilter[0]);
+    if (financialYear !== 'all') params.set("financialYear", financialYear);
+    if (billCategory) params.set("billCategory", billCategory);
+    if (dateRange[0] && dateRange[1]) {
+        params.set("dateRange", `${dateRange[0].toISOString()},${dateRange[1].toISOString()}`);
+    }
+    navigate(`?${params.toString()}`, { replace: true });
+  }, [project, state, statusFilter, financialYear, dateRange, billCategory, navigate]);
 
   // --- Summary Card Data ---
   const summary = useMemo(() => {
@@ -155,197 +247,118 @@ export default function SelectedStatus() {
     return { totalAmount, totalPaid, totalBalance, count: filteredInvoices.length };
   }, [filteredInvoices]);
 
-  // --- Top 5 Invoices (by Paid or Net Payable) ---
-  const top5Invoices = useMemo(() => {
-    if (statusFilterValue && statusFilterValue.toLowerCase() === "paid") {
-      return filteredInvoices
-        .slice()
-        .sort((a, b) => (b.amountPaidByClient || 0) - (a.amountPaidByClient || 0))
-        .slice(0, 5);
-    } else {
-      return filteredInvoices
-        .slice()
-        .sort((a, b) => (b.balance || 0) - (a.balance || 0))
-        .slice(0, 5);
-    }
-  }, [filteredInvoices, statusFilterValue]);
+  // --- Pagination ---
+  const [activePage, setPage] = useState(1);
+  const itemsPerPage = 30;
 
-  // --- Chart Data: group by submissionDate ---
-  const chartData = useMemo(() => {
-    const map = new Map<string, { totalAmount: number; count: number }>();
-    filteredInvoices.forEach((inv) => {
-      if (!inv.submissionDate) return;
-      const key = new Date(inv.submissionDate).toISOString().slice(0, 10);
-      const prev = map.get(key) || { totalAmount: 0, count: 0 };
-      map.set(key, {
-        totalAmount: prev.totalAmount + (inv.totalAmount || 0),
-        count: prev.count + 1,
-      });
-    });
-    return Array.from(map.entries())
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([dateKey, value]) => ({
-        dateKey,
-        label: new Date(dateKey).toLocaleDateString("en-IN", { day: "2-digit", month: "short" }),
-        totalAmount: value.totalAmount,
-        count: value.count,
-      }));
-  }, [filteredInvoices]);
+  useEffect(() => {
+    setPage(1);
+  }, [project, state, financialYear, statusFilter, dateRange]);
 
-  // --- Custom Tooltip ---
-  const CustomTooltip = ({ active, payload, label }: { active?: boolean; payload?: any[]; label?: string; }) => {
-    if (!active || !payload || payload.length === 0) return null;
-    const item = payload[0].payload;
-    return (
-      <div style={{ background: "white", borderRadius: 8, padding: "8px 10px", boxShadow: "0 4px 14px rgba(0,0,0,0.08)", border: "1px solid #eee" }}>
-        <div style={{ fontSize: 12, marginBottom: 4, opacity: 0.7 }}>
-          {item?.dateKey ? new Date(item.dateKey).toLocaleDateString("en-IN", { year: "numeric", month: "short", day: "numeric" }) : label}
-        </div>
-        <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 2 }}>
-          Total: ₹{formatMoney(item.totalAmount)}
-        </div>
-        <div style={{ fontSize: 12, opacity: 0.8 }}>Invoices: {item.count}</div>
-      </div>
-    );
-  };
+  const totalPages = Math.ceil(filteredInvoices.length / itemsPerPage);
+  const paginatedInvoices = filteredInvoices.slice((activePage - 1) * itemsPerPage, activePage * itemsPerPage);
 
-  // --- Table: sorted by date descending ---
-  const visibleInvoices = filteredInvoices;
+  const visibleInvoices = paginatedInvoices;
 
   return (
-    <Container size="2xl" py="xl">
+    <Container size="2xl" py="xs">
       <LoadingOverlay visible={loading} />
-      <Stack gap="md">
+      <Stack gap="xs">
+        {/* Header Section */}
         {/* Header Section */}
         <Group justify="space-between" mb="md">
-          <Group>
-            <Button
-              variant="subtle"
-              color="gray"
-              leftSection={<IconArrowLeft size={18} />}
-              onClick={() => navigate('/dashboard-2')}
-            >
-              Back to Dashboard
-            </Button>
+          <Stack gap={5}>
             <Title order={2}>
-              {projectFilterValue ? `${projectFilterValue} - ` : ""}
-              {statusFilterValue ? `${statusFilterValue} ` : "All"} Invoices
+              {project !== 'All Projects' ? `${project} - ` : ""}
+              {(statusFilter.length === 1 && statusFilter[0] !== 'all') ? `${statusFilter[0]} ` : "All"} Invoices
             </Title>
-            <Badge size="lg" circle>{visibleInvoices.length}</Badge>
-          </Group>
+            <Text size="sm" c="dimmed" fw={500}>Number of invoices available : {summary.count}</Text>
+          </Stack>
+          <Button
+            variant="light"
+            color="gray"
+            leftSection={<IconArrowLeft size={18} />}
+            onClick={() => navigate('/dashboard-2')}
+          >
+            Back to Dashboard
+          </Button>
+        </Group>
           <Group gap="sm">
-            <TextInput
+            {/* <TextInput
               placeholder="Search invoice number..."
               leftSection={<IconSearch size={16} />}
               value={search}
               onChange={(e) => setSearch(e.currentTarget.value)}
               style={{ width: "200px" }}
-            />
-            <Select
-              placeholder="Filter by project"
-              value={projectFilterValue}
-              onChange={setProjectFilterValue}
-              data={projectOptions}
-              style={{ width: 160 }}
-              clearable
-            />
-            <Select
-              placeholder="Filter by status"
-              value={statusFilterValue}
-              onChange={setStatusFilterValue}
-              data={statusOptions}
-              style={{ width: 160 }}
-              clearable
+            /> */}
+            <DashboardFilters
+              project={project}
+              setProject={setProject}
+              projectOptions={['All Projects', ...projectOptions]}
+              state={state}
+              setState={setState}
+              stateOptions={['All States', ...stateOptions]}
+              financialYear={financialYear}
+              setFinancialYear={setFinancialYear}
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              financialYearOptions={financialYearOptions as any}
+              statusFilter={statusFilter}
+              setStatusFilter={setStatusFilter}
+              statusOptionsList={statusOptionsList}
+              dateRange={dateRange}
+              setDateRange={setDateRange}
+              isFilterActive={isFilterActive}
+              onClearFilters={handleClearFilters}
+              noWrap
+              billCategory={billCategory}
+              setBillCategory={setBillCategory}
+              billCategoryOptions={billCategoryOptions}
             />
           </Group>
-        </Group>
+
 
         {/* Top Row: Summary Cards + Top 5 Invoices Card */}
         <Grid gutter="md">
-          {/* First half: 3 summary cards */}
-          <Grid.Col span={{ base: 12, md: 6 }}>
-            <Grid gutter="md" >
-              <Grid.Col span={{ base: 12, md: 4 }}>
-                <Card shadow="sm" radius="md" withBorder p="xl" h="100%">
-                  <Text fw={700} size="xl" mb={8}>Total Amount</Text>
-                  <Text fw={700} size="xl" c="blue">₹{formatMoney(summary.totalAmount)}</Text>
-                  <Text size="sm" c="dimmed">Invoices: {summary.count}</Text>
-                  <br />
-                </Card>
-              </Grid.Col>
-              <Grid.Col span={{ base: 12, md: 4 }}>
-                <Card shadow="sm" radius="md" withBorder p="xl" h="100%">
-                  <Text fw={700} size="xl" mb={8}>Total Paid</Text>
-                  <Text fw={700} size="xl" c="green">₹{formatMoney(summary.totalPaid)}</Text>
-                  <Text size="sm" c="dimmed">Invoices: {summary.count}</Text>
-                </Card>
-              </Grid.Col>
-              <Grid.Col span={{ base: 12, md: 4 }}>
-                <Card shadow="sm" radius="md" withBorder p="xl" h="100%">
-                  <Text fw={700} size="xl" mb={8}>Total Balance</Text>
-                  <Text fw={700} size="xl" c="red">₹{formatMoney(summary.totalBalance)}</Text>
-                  <Text size="sm" c="dimmed">Invoices: {summary.count}</Text>
-                </Card>
-              </Grid.Col>
-            </Grid>
-          </Grid.Col>
-          {/* Second half: Top 5 Invoices card */}
-          <Grid.Col span={{ base: 12, md: 6 }}>
-            <Card shadow="sm" radius="md" withBorder p="lg" h="100%">
-              <Text fw={700} size="lg" mb={12}>
-                Top 5 Invoices ({statusFilterValue && statusFilterValue.toLowerCase() === "paid" ? "by Amount Paid" : "by Net Payable"})
-              </Text>
-              <Group gap={10} grow>
-                {top5Invoices.length > 0 ? top5Invoices.map((inv, idx) => (
-                  <Link
-                    to={`/admin-invoice/${inv.invoiceNumber}`}
-                    style={{ color: "#1c7ed6", textDecoration: "none", cursor: "pointer" }}
-                    key={inv.id}
-                  >
-                    <Paper p="md" radius="md" withBorder bg="gray.0" style={{ minWidth: 0 }}>
-                      <Stack gap={6}>
-                        <Group justify="space-between" align="flex-start">
-                          <Box w={24} h={24} radius="md" bg="blue.1" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                            <Text fw={700} size="xs" c="blue">{idx + 1}</Text>
-                          </Box>
-                          <Text fw={700} size="xs" c="blue">
-                            ₹{formatMoney(statusFilterValue && statusFilterValue.toLowerCase() === "paid" ? inv.amountPaidByClient : inv.balance)}
-                          </Text>
-                        </Group>
-                        <Text fw={600} size="sm" truncate title={inv.invoiceNumber}>{inv.invoiceNumber}</Text>
-                        <Stack gap={4}>
-                          <Badge size="xs" color="blue" variant="light" fullWidth>{inv.status}</Badge>
-                        </Stack>
-                      </Stack>
-                    </Paper>
-                  </Link>
-                )) : (
-                  <Text c="dimmed" size="sm" ta="center">No data</Text>
-                )}
-              </Group>
+            {/* 4. Total Invoices Count */}
+          <Grid.Col span={{ base: 12, md: 3 }}>
+            <Card shadow="sm" radius="md" withBorder p="md">
+              <Stack gap={0}>
+                 <Text size="xs" c="dimmed" fw={700} tt="uppercase">Total Invoices</Text>
+                 <Text size="xl" fw={700} c="#ab03ff">{summary.count}</Text>
+              </Stack>
             </Card>
           </Grid.Col>
+          {/* 1. Total Amount */}
+          <Grid.Col span={{ base: 12, md: 3 }}>
+            <Card shadow="sm" radius="md" withBorder p="md">
+              <Stack gap={0}>
+                <Text size="xs" c="dimmed" fw={700} tt="uppercase">Total Amount</Text>
+                <Text size="xl" fw={700} c="blue">₹{formatMoney(summary.totalAmount)}</Text>
+              </Stack>
+            </Card>
+          </Grid.Col>
+          
+          {/* 2. Total Paid */}
+          <Grid.Col span={{ base: 12, md: 3 }}>
+            <Card shadow="sm" radius="md" withBorder p="md">
+              <Stack gap={0}>
+                 <Text size="xs" c="dimmed" fw={700} tt="uppercase">Total Paid</Text>
+                 <Text size="xl" fw={700} c="green">₹{formatMoney(summary.totalPaid)}</Text>
+              </Stack>
+            </Card>
+          </Grid.Col>
+          
+          {/* 3. Total Balance */}
+          <Grid.Col span={{ base: 12, md: 3 }}>
+            <Card shadow="sm" radius="md" withBorder p="md">
+               <Stack gap={0}>
+                 <Text size="xs" c="dimmed" fw={700} tt="uppercase">Total Balance</Text>
+                 <Text size="xl" fw={700} c="red">₹{formatMoney(summary.totalBalance)}</Text>
+               </Stack>
+            </Card>
+          </Grid.Col>
+        
         </Grid>
-
-        {/* Middle Row: Chart
-        {chartData.length > 0 && (
-          <Card shadow="sm" radius="md" withBorder p="lg" h="100%">
-            <Text fw={700} size="lg" mb={8}>Total Amount by Submission Date</Text>
-            <Text size="xs" c="dimmed" mb={8}>Daily revenue overview</Text>
-            <div style={{ width: "100%", height: 320 }}>
-              <ResponsiveContainer width="100%" height="100%">
-                <ReBarChart data={chartData} margin={{ top: 10, right: 16, left: 0, bottom: 8 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                  <XAxis dataKey="label" tick={{ fontSize: 11 }} tickMargin={8} stroke="#adb5bd" />
-                  <YAxis tick={{ fontSize: 11 }} stroke="#adb5bd" tickMargin={8} tickFormatter={(val)=> `₹${val/1000}k`}/>
-                  <Tooltip content={<CustomTooltip />} />
-                  <Legend verticalAlign="top" height={32} wrapperStyle={{ fontSize: 12 }} />
-                  <Bar dataKey="totalAmount" name="Total amount" radius={[4, 4, 0, 0]} barSize={36} fill="#228be6" />
-                </ReBarChart>
-              </ResponsiveContainer>
-            </div>
-          </Card>
-        )} */}
 
         {/* Table: Sorted by Date Descending */}
         <Card shadow="sm"  withBorder p={0} mt="md">
@@ -355,6 +368,7 @@ export default function SelectedStatus() {
             </Group>
           </Box>
           {visibleInvoices.length > 0 ? (
+            <>
             <Table striped highlightOnHover withTableBorder>
               <Table.Thead>
                 <Table.Tr>
@@ -415,8 +429,12 @@ export default function SelectedStatus() {
                 ))}
               </Table.Tbody>
             </Table>
+            <Group justify="center" mt="md" pb="md">
+              <Pagination total={totalPages} value={activePage} onChange={setPage} />
+            </Group>
+            </>
           ) : (
-            <Text align="center" py="xl" c="dimmed">
+            <Text ta="center" py="xl" c="dimmed">
               No invoices found.
             </Text>
           )}

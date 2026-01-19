@@ -6,12 +6,13 @@ import {
   IconLogout,
   IconUsers,
 } from "@tabler/icons-react";
-import { Title, Tooltip, UnstyledButton, Button, Image  } from "@mantine/core";
+import { Title, Tooltip, UnstyledButton, Button, Image, useComputedColorScheme  } from "@mantine/core";
 import { MantineLogo } from "@mantinex/mantine-logo";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import classes from "./DoubleNavbar.module.css";
 import { getUserRole } from "../../lib/utils/getUserRole";
 import Cookies from "js-cookie";
+import ThemeToggle from "../ThemeToggle";
 
 // ✅ Utility to decode JWT
 function parseJwt(token: string | undefined) {
@@ -28,6 +29,7 @@ export default function NavbarNested() {
   const location = useLocation();
   const navigate = useNavigate();
   const role = getUserRole();
+  const computedColorScheme = useComputedColorScheme('light');
 
   const token = Cookies.get("token");
   const user = parseJwt(token); // ✅ Decode token
@@ -148,8 +150,8 @@ const handleLogout = () => {
           {/* Header Section */}
           <div style={{
             padding: "10px",
-            background: "#fff",
-            borderBottom: "1px solid #e3e8ee",
+            background: computedColorScheme === 'dark' ? 'var(--mantine-color-dark-6)' : '#fff',
+            borderBottom: computedColorScheme === 'dark' ? '1px solid var(--mantine-color-dark-4)' : '1px solid #e3e8ee',
             marginBottom: 8
           }}>
             <div
@@ -165,7 +167,13 @@ const handleLogout = () => {
                 // radius={8}
                 style={{width: '20%'}}
               />
-              <span style={{ fontWeight: 500, fontSize: 20, letterSpacing: 0.5, lineHeight: 1 }}>
+              <span style={{ 
+                fontWeight: 500, 
+                fontSize: 20, 
+                letterSpacing: 0.5, 
+                lineHeight: 1, 
+                color: computedColorScheme === 'dark' ? '#fff' : '#000' 
+              }}>
                 Annu Projects Ltd.
               </span>
             </div>
@@ -181,16 +189,20 @@ const handleLogout = () => {
               <div style={{ fontWeight: 600, fontSize: 18 }}>{userName}</div>
               <div style={{ fontSize: 14, fontWeight: 600, color: '#91ADC8', marginBottom: 2 }}>{projectRole}</div>
             </div>
-            <Button
-              variant="outline"
-              color="red"
-              size="sm"
-              onClick={handleLogout}
-              leftSection={<IconLogout size={16} style={{ marginRight: 4 }} />}
-              style={{ fontWeight: 500, letterSpacing: 0.2, padding: "8px 18px", borderRadius: 8 }}
-            >
-              Logout
-            </Button>
+
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}>
+              <Button
+                variant="outline"
+                color="red"
+                size="sm"
+                onClick={handleLogout}
+                leftSection={<IconLogout size={16} style={{ marginRight: 4 }} />}
+                style={{ fontWeight: 500, letterSpacing: 0.2, padding: "8px 18px", borderRadius: 8 }}
+              >
+                Logout
+              </Button>
+              <ThemeToggle />
+            </div>
           </div>
         </div>
       </div>

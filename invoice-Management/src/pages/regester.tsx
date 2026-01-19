@@ -12,6 +12,7 @@ import {
   Stack,
   Divider,
   Group,
+  useComputedColorScheme,
 } from "@mantine/core";
 import { IconBrandGoogle, IconBrandGithub } from "@tabler/icons-react";
 import { useNavigate } from "react-router-dom";
@@ -19,11 +20,13 @@ import { notifySuccess, notifyError } from "../lib/utils/notify";
 import axios, { AxiosError } from "axios";
 import { useEffect } from "react";
 import { getUserRole } from "../lib/utils/getUserRole";
+import ThemeToggle from "../components/ThemeToggle";
 
 export default function Register() {
   const navigate = useNavigate();
   const user = getUserRole();
   const allowedRoles = ["Admin", "user", "accountant"];
+  const computedColorScheme = useComputedColorScheme('light');
 
   useEffect(() => {
       if (user && allowedRoles.includes(user)) {
@@ -74,11 +77,12 @@ export default function Register() {
   };
 
   return (
-    <Box bg="gray.1" h="100vh">
+    <Box bg={computedColorScheme === 'dark' ? 'dark.8' : 'gray.1'} h="100vh">
       <Flex h="100%" style={{ overflow: "hidden" }}>
         {/* Left side - Image */}
         <Box
-          w="75%"
+          w={{ base: 0, md: '50%', lg: '65%' }}
+          display={{ base: 'none', md: 'block' }}
           pos="relative"
           style={{ borderRadius: "0 20px 20px 0", overflow: "hidden" }}
         >
@@ -112,7 +116,17 @@ export default function Register() {
         </Box>
 
         {/* Right side - Register Form */}
-        <Box w="25%" bg="white" p={40}>
+        <Box 
+          w={{ base: '100%', md: '50%', lg: '35%' }}
+          bg={computedColorScheme === 'dark' ? 'dark.7' : 'white'} 
+          p={40}
+          pos="relative"
+        >
+          {/* Theme Toggle */}
+          <Box pos="absolute" top={20} right={20}>
+            <ThemeToggle />
+          </Box>
+
           <Center h="100%">
             <Stack w="100%" gap="lg">
               <Stack gap={0} mb={10}>

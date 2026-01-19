@@ -9,15 +9,13 @@ import {
   Text,
   LoadingOverlay,
   Stack,
-  TextInput,
-  ActionIcon,
-  Select,
   ScrollArea,
 } from "@mantine/core";
-import { IconArrowLeft, IconSearch } from "@tabler/icons-react";
+import { IconArrowLeft } from "@tabler/icons-react";
 import axios from "axios";
 import Cookies from "js-cookie";
 import { notifyError } from "../lib/utils/notify";
+import DashboardFilters from "../components/DashboardFilters";
 
 function formatDateToLong(dateInput) {
   if (!dateInput) return "-";
@@ -36,20 +34,64 @@ const formatMoney = (val) => {
 };
 
 export default function PandingAmountDetails() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
 
   // Query param defaults
-  const projectParam = searchParams.get("project") || "";
-  const stateParam = searchParams.get("state") || "";
-  const statusParam = searchParams.get("status") || "";
+  const projectParam = searchParams.get("project") || "all";
+  const stateParam = searchParams.get("state") || "all";
+  // For status, this page defaults to "all" unless specified. 
+  // However, the page logic implicitly filters for balance > 0.
+  const statusParam = searchParams.get("status"); 
+  const financialYearParam = searchParams.get("financialYear") || "all";
+  const dateRangeParam = searchParams.get("dateRange");
 
-  const [invoices, setInvoices] = useState([]);
+  const [invoices, setInvoices] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [projectFilter, setProjectFilter] = useState(projectParam);
-  const [stateFilter, setStateFilter] = useState(stateParam);
-  const [statusFilter, setStatusFilter] = useState(statusParam);
+  
+  // DashboardFilters State
+  const [project, setProject] = useState(projectParam === 'all' ? 'All Projects' : projectParam);
+  const [state, setState] = useState(stateParam === 'all' ? 'All States' : stateParam);
+  const [financialYear, setFinancialYear] = useState(financialYearParam);
+  const [statusFilter, setStatusFilter] = useState<string[]>(statusParam && statusParam !== 'all' ? [statusParam] : ['all']);
+
+  const initialDateRange: [Date | null, Date | null] = useMemo(() => {
+    if (dateRangeParam) {
+      const parts = dateRangeParam.split(',');
+      if (parts.length === 2) {
+        const start = new Date(parts[0]);
+        const end = new Date(parts[1]);
+        if (!isNaN(start.getTime()) && !isNaN(end.getTime())) {
+          return [start, end];
+        }
+      }
+    }
+    return [null, null];
+  }, [dateRangeParam]);
+
+  const [dateRange, setDateRange] = useState<[Date | null, Date | null]>(initialDateRange);
+
+  // Financial Year Options
+  const financialYearOptions = useMemo(() => {
+    function getFinancialYearOptions(currentYear = 2025, count = 5) {
+        const options = [{ value: 'all', label: 'Select Financial Year', range: null }];
+        for (let i = 0; i < count; i++) {
+            const startYear = currentYear - i;
+            const endYear = startYear + 1;
+            const label = `FY ${startYear}-${String(endYear).slice(-2)}`;
+            const range = [
+            new Date(`${startYear}-04-01T00:00:00.000Z`),
+            new Date(`${endYear}-03-31T23:59:59.999Z`)
+            ];
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            options.push({ value: `${startYear}-${endYear}`, label, range } as any);
+        }
+        return options;
+    }
+    return getFinancialYearOptions(2025, 5);
+  }, []);
+
 
   // Project options
   const projectOptions = useMemo(() => {
@@ -63,9 +105,11 @@ export default function PandingAmountDetails() {
             : []
         )
       )
-    ).map((p) => ({ value: p, label: p }));
+    )
+    .filter(p => p && p !== 'all')
+    .map((p) => ({ value: p as string, label: p as string }));
     return [
-      { value: '', label: 'All Projects' },
+      { value: 'all', label: 'All Projects' },
       ...projects
     ];
   }, [invoices]);
@@ -82,32 +126,50 @@ export default function PandingAmountDetails() {
             : []
         )
       )
-    ).map((s) => ({ value: s, label: s }));
+    )
+    .filter(s => s && s !== 'all')
+    .map((s) => ({ value: s as string, label: s as string }));
     return [
-      { value: '', label: 'All States' },
+      { value: 'all', label: 'All States' },
       ...states
     ];
   }, [invoices]);
 
 
-  // Status options
-  const statusOptions = useMemo(() => {
-    const statuses = Array.from(
-      new Set(
-        invoices.flatMap((inv) =>
-          Array.isArray(inv.status)
-            ? inv.status
-            : inv.status
-            ? [inv.status]
-            : []
-        )
-      )
-    ).map((s) => ({ value: s, label: s }));
-    return [
-      { value: '', label: 'All Statuses' },
-      ...statuses
-    ];
-  }, [invoices]);
+  // Status options (consistent list)
+  const statusOptionsList = [
+    { value: 'all', label: 'Status' },
+    { value: 'Paid', label: 'Paid' },
+    { value: 'Under process', label: 'Under process' },
+    { value: 'Credit Note Issued', label: 'Credit Note Issued' },
+    { value: 'Cancelled', label: 'Cancelled' },
+  ];
+
+  // Bill Category State
+  const billCategoryParam = searchParams.get("billCategory") || "";
+  const [billCategory, setBillCategory] = useState(billCategoryParam);
+  const billCategoryOptions = ['', 'Service', 'Supply', 'ROW', 'AMC', 'Restoration Service', 'Restoration Supply', 'Restoration Row', 'Spares', 'Training'];
+
+  const handleClearFilters = () => {
+    setProject('All Projects');
+    setState('All States');
+    setFinancialYear('all');
+    setStatusFilter(['all']);
+    setDateRange([null, null]);
+    setBillCategory('');
+  };
+
+  const isFilterActive = useMemo(() => {
+    return (
+        project !== 'All Projects' ||
+        state !== 'All States' ||
+        financialYear !== 'all' ||
+        billCategory !== '' ||
+        (statusFilter.length > 0 && statusFilter[0] !== 'all') ||
+        (dateRange[0] !== null)
+    );
+  }, [project, state, financialYear, statusFilter, dateRange, billCategory]);
+
 
   // Fetch all invoices
   useEffect(() => {
@@ -133,28 +195,71 @@ export default function PandingAmountDetails() {
       // Only show invoices with pending balance
       const balance = Number(inv.balance ?? inv.netPayable ?? 0) - Number(inv.amountPaidByClient ?? 0);
       if (!(balance > 0)) return false;
+
       // Project filter
-      if (projectFilter && projectFilter !== '' && inv.project !== projectFilter) return false;
+      if (project && project !== 'all' && project !== 'All Projects') {
+         if (Array.isArray(inv.project)) {
+             if (!inv.project.some((p: any) => p === project)) return false;
+         } else {
+             if (inv.project !== project) return false;
+         }
+      }
+      
       // State filter
-      if (stateFilter && stateFilter !== '' && inv.state !== stateFilter) return false;
+      if (state && state !== 'all' && state !== 'All States' && inv.state !== state) return false;
+      
+      // Bill Category Filter
+      if (billCategory && inv.mybillCategory !== billCategory) return false;
+
       // Status filter
-      if (statusFilter && statusFilter !== '' && inv.status !== statusFilter) return false;
+      if (statusFilter && statusFilter.length > 0 && statusFilter[0] !== 'all') {
+          if (!statusFilter.includes(inv.status)) return false;
+      }
+
+       // Financial Year Filter
+       if (financialYear !== 'all') {
+        const fy = financialYearOptions.find(opt => opt.value === financialYear);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        if (fy && (fy as any).range) {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const range = (fy as any).range as Date[];
+          const invDate = inv.invoiceDate ? new Date(inv.invoiceDate).getTime() : null;
+          if (!invDate || isNaN(invDate)) return false;
+          if (invDate < range[0].getTime() || invDate > range[1].getTime()) return false;
+        }
+      }
+
+      // Date Range Filter
+      if (dateRange[0] && dateRange[1]) {
+        const invDate = inv.invoiceDate ? new Date(inv.invoiceDate).getTime() : null;
+        if (!invDate || isNaN(invDate)) return false;
+        const start = new Date(dateRange[0]);
+        start.setHours(0,0,0,0);
+        const end = new Date(dateRange[1]);
+        end.setHours(23,59,59,999);
+        if (invDate < start.getTime() || invDate > end.getTime()) return false;
+      }
+
       // Search filter
       if (search && !String(inv.invoiceNumber || '').toLowerCase().includes(search.toLowerCase())) return false;
       return true;
     });
-  }, [invoices, projectFilter, stateFilter, statusFilter, search]);
+  }, [invoices, project, state, statusFilter, financialYear, dateRange, search, financialYearOptions, billCategory]);
 
   // Update URL query params on filter change
   useEffect(() => {
-    const params = [];
-    if (projectFilter) params.push(`project=${encodeURIComponent(projectFilter)}`);
-    if (stateFilter) params.push(`state=${encodeURIComponent(stateFilter)}`);
-    if (statusFilter) params.push(`status=${encodeURIComponent(statusFilter)}`);
-    const url = params.length ? `/pending-amount-details?${params.join('&')}` : '/pending-amount-details';
-    navigate(url, { replace: true });
-    // eslint-disable-next-line
-  }, [projectFilter, stateFilter, statusFilter]);
+    const params = new URLSearchParams(); 
+    if (project !== 'All Projects') params.set("project", project);
+    if (state !== 'All States') params.set("state", state);
+    if (statusFilter.length > 0 && statusFilter[0] !== 'all') params.set("status", statusFilter[0]);
+    if (financialYear !== 'all') params.set("financialYear", financialYear);
+    if (billCategory) params.set("billCategory", billCategory);
+    if (dateRange[0] && dateRange[1]) {
+        params.set("dateRange", `${dateRange[0].toISOString()},${dateRange[1].toISOString()}`);
+    }
+
+    setSearchParams(params);
+  }, [project, state, statusFilter, financialYear, dateRange, billCategory, setSearchParams]);
 
   return (
     <Stack>
@@ -163,17 +268,26 @@ export default function PandingAmountDetails() {
       <Group justify="space-between" align="flex-start" mb="md">
         <Stack gap="xs">
           <Group gap="xs">
-            <Title order={2}>Pending Amount Details</Title>
-            {projectFilter && projectFilter !== '' && (
-              <Badge color="blue" size="lg" variant="filled">{projectFilter}</Badge>
-            )}
+           <Stack gap="xs">
+  <Title order={2}>Pending Amount Details</Title>
+
+  <Text size="sm" c="dimmed" fw={500}>
+    Total number of invoices available : {filteredInvoices.length}
+  </Text>
+
+  {/* {project && project !== 'All Projects' && (
+    <Badge color="blue" size="lg" variant="filled">
+      {project}
+    </Badge>
+  )} */}
+</Stack>
           </Group>
           <Text c="dimmed" size="sm">
             View all invoices with a pending balance. Use the filters to refine the results.
           </Text>
         </Stack>
         <Button
-          variant="subtle"
+          variant="light"
           color="gray"
           leftSection={<IconArrowLeft size={18} />}
           onClick={() => navigate('/dashboard-2')}
@@ -184,37 +298,35 @@ export default function PandingAmountDetails() {
 
       {/* Filters Section */}
       <Group gap="sm">
-        <TextInput
+        {/* <TextInput
           placeholder="Search invoice number..."
           leftSection={<IconSearch size={16} />}
           value={search}
           onChange={(e) => setSearch(e.currentTarget.value)}
           style={{ width: "200px" }}
-        />
-        <Select
-          placeholder="Project"
-          value={projectFilter}
-          onChange={v => setProjectFilter(v || "")}
-          data={projectOptions}
-          style={{ width: 180 }}
-          clearable={false}
-          searchable
-        />
-        <Select
-          placeholder="State"
-          value={stateFilter}
-          onChange={v => setStateFilter(v || "")}
-          data={stateOptions}
-          style={{ width: 180 }}
-          clearable={false}
-        />
-        <Select
-          placeholder="Status"
-          value={statusFilter}
-          onChange={v => setStatusFilter(v || "")}
-          data={statusOptions}
-          style={{ width: 140 }}
-          clearable={false}
+        /> */}
+        <DashboardFilters
+            project={project}
+            setProject={setProject}
+            projectOptions={projectOptions.map(p => p.label)}
+            state={state}
+            setState={setState}
+            stateOptions={stateOptions.map(s => s.label)}
+            financialYear={financialYear}
+            setFinancialYear={setFinancialYear}
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            financialYearOptions={financialYearOptions as any}
+            statusFilter={statusFilter}
+            setStatusFilter={setStatusFilter}
+            statusOptionsList={statusOptionsList}
+            dateRange={dateRange}
+            setDateRange={setDateRange}
+            isFilterActive={isFilterActive}
+            onClearFilters={handleClearFilters}
+            noWrap
+            billCategory={billCategory}
+            setBillCategory={setBillCategory}
+            billCategoryOptions={billCategoryOptions}
         />
       </Group>
       {filteredInvoices.length > 0 ? (
@@ -240,7 +352,7 @@ export default function PandingAmountDetails() {
                 const basicAmount = Number(invoice.basicAmount ?? invoice.invoiceBasicAmount ?? 0);
                 const gstAmount = Number(invoice.gstAmount ?? invoice.invoiceGstAmount ?? 0);
                 const totalAmount = Number(invoice.totalAmount ?? 0);
-                const totalDeduction = Number(invoice.totalDeduction ?? 0);
+                // const totalDeduction = Number(invoice.totalDeduction ?? 0);
                 const netPayable = Number(invoice.netPayable ?? 0);
                 const amountPaid = Number(invoice.amountPaidByClient ?? 0);
                 const balance = Number(invoice.balance ?? invoice.netPayable ?? 0) - Number(invoice.amountPaidByClient ?? 0);
@@ -284,7 +396,7 @@ export default function PandingAmountDetails() {
         </ScrollArea>
       ) : (
         <Text ta="center" mt="lg" c="dimmed">
-          No pending invoices found.
+          No invoices found.
         </Text>
       )}
     </Stack>

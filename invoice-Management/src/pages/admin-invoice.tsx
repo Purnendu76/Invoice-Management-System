@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import {
   Table,
   TextInput,
@@ -11,13 +11,11 @@ import {
   ActionIcon,
   Loader,
   Title,
-  Select,
   Progress,
   FileInput,
   Checkbox,
   Pagination,
 } from "@mantine/core";
-import { DatePickerInput } from '@mantine/dates';
 import { useDisclosure } from "@mantine/hooks";
 import { IconSearch, IconPlus, IconEdit, IconTrash, IconDownload, IconEye, IconUpload } from "@tabler/icons-react";
 import axios from "axios";
@@ -27,8 +25,26 @@ import type { Invoice } from "@/interface/Invoice";
 import { modals } from "@mantine/modals";
 import { notifySuccess, notifyError } from "../lib/utils/notify";
 import Cookies from "js-cookie";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import * as XLSX from "xlsx";
+import DashboardFilters from "../components/DashboardFilters";
+
+function getFinancialYearOptions(currentYear = 2025, count = 5) {
+  const options = [{ value: 'all', label: 'Select Financial Year', range: null }];
+  for (let i = 0; i < count; i++) {
+    const startYear = currentYear - i;
+    const endYear = startYear + 1;
+    const label = `FY ${startYear}-${String(endYear).slice(-2)}`;
+    const range = [
+      new Date(`${startYear}-04-01T00:00:00.000Z`),
+      new Date(`${endYear}-03-31T23:59:59.999Z`)
+    ];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    options.push({ value: `${startYear}-${endYear}`, label, range } as any);
+  }
+  return options;
+}
+const financialYearOptions = getFinancialYearOptions(2025, 5);
 
 // Utility function to format date as '12 April 2025'
 function formatDateToLong(dateInput: string | null | undefined): string {
@@ -115,9 +131,97 @@ export default function Admin_invoice() {
   const [loading, setLoading] = useState(true);
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [viewModalOpen, setViewModalOpen] = useState(false);
-  const [projectFilter, setProjectFilter] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<string | null>(null);
-  const [dateRange, setDateRange] = useState<[Date | null, Date | null]>([null, null]);
+  
+  // Refactored State for DashboardFilters
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  // Query param defaults
+  const projectParam = searchParams.get("project") || "all";
+  const stateParam = searchParams.get("state") || "all";
+  const statusParam = searchParams.get("status") || "all";
+  const financialYearParam = searchParams.get("financialYear") || "all";
+  const dateRangeParam = searchParams.get("dateRange");
+
+  const [project, setProject] = useState(projectParam === 'all' ? 'All Projects' : projectParam);
+  const [state, setState] = useState(stateParam === 'all' ? 'All States' : stateParam);
+  const [financialYear, setFinancialYear] = useState(financialYearParam);
+  const [statusFilter, setStatusFilter] = useState<string[]>(statusParam && statusParam !== 'all' ? [statusParam] : ['all']);
+  
+  // Bill Category State
+  const billCategoryParam = searchParams.get("billCategory") || "";
+  const [billCategory, setBillCategory] = useState(billCategoryParam);
+  const billCategoryOptions = ['', 'Service', 'Supply', 'ROW', 'AMC', 'Restoration Service', 'Restoration Supply', 'Restoration Row', 'Spares', 'Training'];
+
+
+  const initialDateRange: [Date | null, Date | null] = useMemo(() => {
+    if (dateRangeParam) {
+      const parts = dateRangeParam.split(',');
+      if (parts.length === 2) {
+        const start = new Date(parts[0]);
+        const end = new Date(parts[1]);
+        if (!isNaN(start.getTime()) && !isNaN(end.getTime())) {
+          return [start, end];
+        }
+      }
+    }
+    return [null, null];
+  }, [dateRangeParam]);
+  
+  const [dateRange, setDateRange] = useState<[Date | null, Date | null]>(initialDateRange);
+
+  // Derived Options
+  // const projectOptions = Array.from(new Set(invoices.flatMap(inv => Array.isArray(inv.project) ? inv.project : inv.project ? [inv.project] : []))).map(p => String(p));
+  const projectOptions = useMemo(() => {
+    return Array.from(new Set(invoices.flatMap(inv => Array.isArray(inv.project) ? inv.project : inv.project ? [inv.project] : [])))
+    .filter(p => p && p !== 'all')
+    .map(p => String(p));
+  }, [invoices]);
+
+  const stateOptions = useMemo(() => {
+    return Array.from(new Set(invoices.map(inv => inv.state).filter(Boolean)))
+    .filter(s => s && s !== 'all')
+    .map(s => String(s));
+  }, [invoices]);
+
+  // Status options for the filter component
+  const statusOptionsList = [{ value: 'all', label: 'Status' }, ...['Paid', 'Cancelled', 'Under process', 'Credit Note Issued'].map(s => ({ value: s, label: s }))];
+
+  // Derived: Is Filter Active
+  const isFilterActive = useMemo(() => {
+    return (
+        project !== 'All Projects' ||
+        state !== 'All States' ||
+        financialYear !== 'all' ||
+        (statusFilter.length > 0 && statusFilter[0] !== 'all') ||
+        billCategory !== '' ||
+        (dateRange[0] !== null)
+    );
+  }, [project, state, financialYear, statusFilter, dateRange, billCategory]);
+
+
+  const handleClearFilters = () => {
+    setProject('All Projects');
+    setState('All States');
+    setFinancialYear('all');
+    setStatusFilter(['all']);
+    setBillCategory('');
+    setDateRange([null, null]);
+    setSearch(''); // Also clear search if desired, or keep independent
+  };
+  
+  // Update URL query params on filter change
+  useEffect(() => {
+      const params = new URLSearchParams();
+      if (project !== 'All Projects') params.set("project", project);
+      if (state !== 'All States') params.set("state", state);
+      if (statusFilter.length > 0 && statusFilter[0] !== 'all') params.set("status", statusFilter[0]);
+      if (financialYear !== 'all') params.set("financialYear", financialYear);
+      if (billCategory) params.set("billCategory", billCategory);
+      if (dateRange[0] && dateRange[1]) {
+          params.set("dateRange", `${new Date(dateRange[0]).toISOString()},${new Date(dateRange[1]).toISOString()}`);
+      }
+      setSearchParams(params);
+  }, [project, state, statusFilter, financialYear, dateRange, billCategory, setSearchParams]);
 
   const [opened, { open, close }] = useDisclosure(false);
 
@@ -232,21 +336,6 @@ export default function Admin_invoice() {
     open();
   };
 
-  // Build unique project options
-  const projectOptions = Array.from(
-    new Set(
-      invoices.flatMap((inv) =>
-        Array.isArray(inv.project) ? inv.project : inv.project ? [inv.project] : []
-      )
-    )
-  ).map((p) => ({ value: p as string, label: p as string }));
-
-  const statusOptions = [
-    { value: "Paid", label: "Paid" },
-    { value: "Cancelled", label: "Cancelled" },
-    { value: "Under process", label: "Under process" },
-    { value: "Credit Note Issued", label: "Credit Note Issued" },
-  ];
 
   // Filter invoices
   const filteredInvoices = (invoices || []).filter((inv) => {
@@ -254,26 +343,60 @@ export default function Admin_invoice() {
       inv.invoiceNumber?.toLowerCase().includes(search.toLowerCase()) ||
       inv.status?.toLowerCase().includes(search.toLowerCase());
 
-    const matchesProject = projectFilter
-      ? (Array.isArray(inv.project)
-          ? inv.project.some((p) => p.toLowerCase() === projectFilter.toLowerCase())
-          : inv.project?.toLowerCase() === projectFilter.toLowerCase())
-      : true;
+    let match = true;
+    if (!matchesSearch) match = false;
 
-    const matchesStatus = !statusFilter || inv.status?.toLowerCase() === statusFilter.toLowerCase();
+    // Project Filter
+    if (project !== 'All Projects') {
+       const p = project.toLowerCase();
+       if (Array.isArray(inv.project)) {
+         if (!inv.project.some((ip: any) => String(ip).toLowerCase() === p)) match = false;
+       } else {
+         if (String(inv.project || '').toLowerCase() !== p) match = false;
+       }
+    }
 
-    let matchesDate = true;
+    // State Filter
+    if (state !== 'All States' && inv.state !== state) match = false;
+
+    // Bill Category Filter
+    if (billCategory && inv.mybillCategory !== billCategory) match = false;
+
+    // Status Filter
+    if (!(statusFilter.includes('all') || statusFilter.length === 0)) {
+      const invStatus = String(inv.status || '').trim();
+      if (!statusFilter.some(s => s.toLowerCase() === invStatus.toLowerCase())) match = false;
+    }
+
+    // Financial Year Filter
+    if (financialYear !== 'all') {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const fy = financialYearOptions.find(opt => opt.value === financialYear) as any;
+      if (fy && fy.range) {
+        const range = fy.range as Date[];
+        const invDate = inv.invoiceDate ? new Date(inv.invoiceDate).getTime() : null;
+        if (!invDate || isNaN(invDate)) {
+             match = false; 
+        } else {
+            if (invDate < range[0].getTime() || invDate > range[1].getTime()) match = false;
+        }
+      }
+    }
+
+    // Date Range Filter
     if (dateRange[0] && dateRange[1]) {
       const invDate = inv.invoiceDate instanceof Date ? inv.invoiceDate : inv.invoiceDate ? new Date(inv.invoiceDate) : null;
-      if (!invDate || isNaN(invDate.getTime())) return false;
+      if (!invDate || isNaN(invDate.getTime())) {
+          return false;
+      }
       const start = new Date(dateRange[0]);
       start.setHours(0, 0, 0, 0);
       const end = new Date(dateRange[1]);
       end.setHours(23, 59, 59, 999);
-      if (invDate < start || invDate > end) matchesDate = false;
+      if (invDate < start || invDate > end) match = false;
     }
 
-    return matchesSearch && matchesProject && matchesStatus && matchesDate;
+    return match;
   });
 
   // Export
@@ -331,7 +454,9 @@ export default function Admin_invoice() {
   // Reset to first page if filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, projectFilter, statusFilter, dateRange, invoices]);
+    setCurrentPage(1);
+    setCurrentPage(1);
+  }, [search, project, statusFilter, state, financialYear, dateRange, invoices, billCategory]);
 
   const totalPages = Math.ceil(filteredInvoices.length / pageSize);
   const visibleInvoices = (filteredInvoices || []).slice((currentPage - 1) * pageSize, currentPage * pageSize);
@@ -509,7 +634,7 @@ export default function Admin_invoice() {
         <Text c="dimmed" size="sm">
           Manage, track, and update invoices from this dashboard.
         </Text>
-        <Text c="dimmed" >Total Number of Invoices: <span style={{color:'red',width:'30px'}}>{invoices.length}</span></Text>
+        <Text c="dimmed" >Number of Invoices: <span style={{color:'red',width:'30px'}}>{filteredInvoices.length}</span></Text>
       </Stack>
 
       <Group justify="space-between">
@@ -519,55 +644,34 @@ export default function Admin_invoice() {
             leftSection={<IconSearch size={16} />}
             value={search}
             onChange={(e) => setSearch(e.currentTarget.value)}
-            style={{ width: "220px" }}
+            style={{ width: "160px" }}
           />
-          <Select
-            placeholder="Filter by project"
-            value={projectFilter}
-            onChange={setProjectFilter}
-            data={projectOptions}
-            style={{ width: 180 }}
-            clearable
-          />
-          <Select
-            placeholder="Filter by status"
-            value={statusFilter}
-            onChange={setStatusFilter}
-            data={statusOptions}
-            style={{ width: 180 }}
-            clearable
-          />
-          <DatePickerInput
-            type="range"
-            value={dateRange}
-            onChange={setDateRange}
-            placeholder="Date range"
-            radius="md"
-            style={{ minWidth: 220 }}
-            mx={2}
-            clearable
-            dropdownType="modal"
-            size="sm"
-            allowSingleDateInRange
-            maxDate={new Date(2100, 11, 31)}
-            minDate={new Date(2000, 0, 1)}
-            label={null}
+          <DashboardFilters
+            project={project}
+            setProject={setProject}
+            projectOptions={['All Projects', ...projectOptions]}
+            state={state}
+            setState={setState}
+            stateOptions={['All States', ...stateOptions]}
+            financialYear={financialYear}
+            setFinancialYear={setFinancialYear}
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            financialYearOptions={financialYearOptions as any}
+            statusFilter={statusFilter}
+            setStatusFilter={setStatusFilter}
+            statusOptionsList={statusOptionsList}
+            dateRange={dateRange}
+            setDateRange={setDateRange}
+            isFilterActive={isFilterActive}
+            onClearFilters={handleClearFilters}
+            billCategory={billCategory}
+            setBillCategory={setBillCategory}
+            billCategoryOptions={billCategoryOptions}
           />
         </Group>
 
         <Group>
-          <Button variant="outline" onClick={() => setImportModalOpen(true)} leftSection={<IconUpload size={14} />}>
-            Import from CSV/Excel
-          </Button>
-
-          <Button variant="outline" onClick={handleExport} leftSection={<IconDownload size={14} />}>
-            Export as Excel
-          </Button>
-
-          <Button leftSection={<IconPlus size={16} />} onClick={handleNew}>
-            New Invoice
-          </Button>
-          {selectedRows.length > 0 && (
+          {selectedRows.length > 0 ? (
             <Button
               color="red"
               variant="outline"
@@ -575,6 +679,20 @@ export default function Admin_invoice() {
             >
               Delete Selected ({selectedRows.length})
             </Button>
+          ) : (
+            <>
+              <Button variant="outline" onClick={() => setImportModalOpen(true)} leftSection={<IconUpload size={14} />}>
+                Import 
+              </Button>
+
+              <Button variant="outline" onClick={handleExport} leftSection={<IconDownload size={14} />}>
+                Export
+              </Button>
+
+              <Button leftSection={<IconPlus size={16} />} onClick={handleNew}>
+                New Invoice
+              </Button>
+            </>
           )}
         </Group>
       </Group>
@@ -615,8 +733,8 @@ export default function Admin_invoice() {
             </Table.Thead>
             <Table.Tbody>
               {visibleInvoices.map((invoice) => {
-                const basicAmount = Number(invoice.basicAmount ?? 0);
-                const gstAmount = Number(invoice.gstAmount ?? 0);
+                const basicAmount = Number(invoice.invoiceBasicAmount ?? 0);
+                const gstAmount = Number(invoice.invoiceGstAmount ?? 0);
                 const totalAmount = Number(invoice.totalAmount ?? 0);
                 const totalDeduction = Number(invoice.totalDeduction ?? 0);
                 const netPayable = Number(invoice.netPayable ?? 0);
@@ -690,7 +808,7 @@ export default function Admin_invoice() {
           </Table>
           {/* Mantine Pagination Controls */}
           {totalPages > 1 && (
-            <Group justify="center" mt="md">
+            <Group justify="center" mt="md" pb="md">
               <Pagination
                 value={currentPage}
                 onChange={(page) => {

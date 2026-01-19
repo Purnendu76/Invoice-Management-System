@@ -11,13 +11,16 @@ import {
   Stack,
   TextInput,
   ActionIcon,
-  Select,
+  // Select, // Removing Select
   ScrollArea,
+  Pagination, // Add Pagination
 } from "@mantine/core";
 import { IconArrowLeft, IconSearch } from "@tabler/icons-react";
 import axios from "axios";
 import Cookies from "js-cookie";
 import { notifyError } from "../lib/utils/notify";
+import DashboardFilters from "../components/DashboardFilters"; // Import DashboardFilters
+import type { Invoice } from "@/interface/Invoice"; // Import Invoice type
 
 function formatDateToLong(dateInput: Date | string | null | undefined): string {
   if (!dateInput) return "-";
@@ -35,75 +38,90 @@ const formatMoney = (val: number | null | undefined): string => {
   return n.toFixed(2);
 };
 
-
-// Aging periods for overdue invoices (same as OverdueBarChart)
-const agingPeriods = [
-  { label: '1 week', value: '1w', ms: 7 * 24 * 60 * 60 * 1000 },
-  { label: '15 days', value: '15d', ms: 15 * 24 * 60 * 60 * 1000 },
-  { label: '1 month', value: '1m', ms: 30 * 24 * 60 * 60 * 1000 },
-  { label: '3 months', value: '3m', ms: 90 * 24 * 60 * 60 * 1000 },
-  { label: '6 months', value: '6m', ms: 180 * 24 * 60 * 60 * 1000 },
-];
-
-const timeframeMap: Record<string, number> = agingPeriods.reduce((acc, cur) => {
-  acc[cur.value] = cur.ms;
-  return acc;
-}, {
-  "2w": 14 * 24 * 60 * 60 * 1000,
-  "2m": 60 * 24 * 60 * 60 * 1000,
-  "1y": 365 * 24 * 60 * 60 * 1000,
-  "6months": 180 * 24 * 60 * 60 * 1000,
-  "2weeks": 14 * 24 * 60 * 60 * 1000,
-});
-
 export default function Overdue() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams(); // Use setSearchParams
   const navigate = useNavigate();
 
   // Query param defaults
-  const projectParam = searchParams.get("project") || "";
-  const dateParam = searchParams.get("date") || "invoiceDate";
-  const timeframeParam = searchParams.get("timeframe") || "6m";
+  const projectParam = searchParams.get("project") || "all";
+  const stateParam = searchParams.get("state") || "all";
+  const financialYearParam = searchParams.get("financialYear") || "all";
+  const statusParam = searchParams.get("status") || "Under process"; // Default to Under process for Overdue? Or allow URL to override.
+  const dateRangeParam = searchParams.get("dateRange");
 
-  const [invoices, setInvoices] = useState<InvoiceData[]>([]);
+  const [invoices, setInvoices] = useState<Invoice[]>([]); // Use Invoice type
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [projectFilter, setProjectFilter] = useState<string>(projectParam);
-  const [dateFilter, setDateFilter] = useState<string>(dateParam);
-  const [timeframeFilter, setTimeframeFilter] = useState<string>(timeframeParam);
 
-  // Project options (add 'All Projects' at the top)
+  // Filter States
+  const [project, setProject] = useState(projectParam === 'all' ? 'All Projects' : projectParam);
+  const [state, setState] = useState(stateParam === 'all' ? 'All States' : stateParam);
+  const [financialYear, setFinancialYear] = useState(financialYearParam);
+  const [statusFilter, setStatusFilter] = useState<string[]>(statusParam ? [statusParam] : ['all']);
+  const dateType = searchParams.get("date") || "invoiceDate";
+  
+  // Date Range State
+  const initialDateRange: [Date | null, Date | null] = useMemo(() => {
+    if (dateRangeParam) {
+      const parts = dateRangeParam.split(",");
+      if (parts.length === 2) {
+        return [new Date(parts[0]), new Date(parts[1])];
+      }
+    }
+    return [null, null];
+  }, [dateRangeParam]);
+  const [dateRange, setDateRange] = useState<[Date | null, Date | null]>(initialDateRange);
+
+  // Derive Options
   const projectOptions = useMemo(() => {
-    const projects = Array.from(
-      new Set(
-        invoices.flatMap((inv) =>
-          Array.isArray(inv.project)
-            ? inv.project
-            : inv.project
-            ? [inv.project]
-            : []
-        )
-      )
-    ).map((p) => ({ value: p as string, label: p as string }));
-    return [
-      { value: 'all', label: 'All Projects' },
-      ...projects
-    ];
+    const uniqueProjects = Array.from(new Set(invoices.flatMap(inv => Array.isArray(inv.project) ? inv.project : inv.project ? [inv.project] : []).filter(Boolean)));
+    return ['All Projects', ...uniqueProjects]; // Simple string array for DashboardFilters
   }, [invoices]);
 
-  // Date options
-  const dateOptions = [
-    { value: "invoiceDate", label: "Invoice Date" },
-    { value: "submissionDate", label: "Submission Date" },
+  const stateOptions = useMemo(() => {
+    const uniqueStates = Array.from(new Set(invoices.map(inv => inv.state).filter(Boolean)));
+    return ['All States', ...uniqueStates];
+  }, [invoices]);
+  
+  // Status Options
+  const statusOptionsList = [
+    { value: 'all', label: 'All Statuses' },
+    { value: 'Paid', label: 'Paid' },
+    { value: 'Under process', label: 'Under process' },
+    { value: 'Cancelled', label: 'Cancelled' },
+     { value: 'Credit Note Issued', label: 'Credit Note Issued' }
   ];
 
-  // Timeframe options (sync with agingPeriods)
-  const timeframeOptions = [
-    ...agingPeriods.map(p => ({ label: p.label, value: p.value })),
-    // { label: '2 weeks', value: '2w' },
-    // { label: '2 months', value: '2m' },
-    // { label: '1 year', value: '1y' },
-  ];
+  // Financial Year Options (Copied from admin-invoice logic or simplified)
+  const financialYearOptions = useMemo(() => {
+      // Generate last 5 years
+      const options = [{ value: 'all', label: 'Select Financial Year' }];
+      const currentYear = 2025;
+      for (let i = 0; i < 5; i++) {
+        const start = currentYear - i;
+        const end = start + 1;
+        options.push({ value: `${start}-${end}`, label: `FY ${start}-${String(end).slice(-2)}` });
+      }
+      return options;
+  }, []);
+
+  // Bill Category State
+  const billCategoryParam = searchParams.get("billCategory") || "";
+  const [billCategory, setBillCategory] = useState(billCategoryParam);
+  const billCategoryOptions = ['', 'Service', 'Supply', 'ROW', 'AMC', 'Restoration Service', 'Restoration Supply', 'Restoration Row', 'Spares', 'Training'];
+
+  // Is Filter Active
+  const isFilterActive = useMemo(() => {
+    return (
+        project !== 'All Projects' && project !== 'all' || // Handle both defaults if needed
+        state !== 'All States' && state !== 'all' ||
+        financialYear !== 'all' ||
+        billCategory !== '' ||
+        (statusFilter.length > 0 && statusFilter[0] !== 'all') ||
+        (dateRange[0] !== null)
+    );
+  }, [project, state, financialYear, statusFilter, dateRange, billCategory]);
+
 
   // Fetch all invoices
   useEffect(() => {
@@ -111,7 +129,7 @@ export default function Overdue() {
       try {
         const token = Cookies.get("token");
         const res = await axios.get("/api/v1/invoices", {
-          headers: { Authorization: `Bearer ${token}` },
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
         });
         setInvoices(Array.isArray(res.data) ? res.data : []);
       } catch {
@@ -123,77 +141,113 @@ export default function Overdue() {
     fetchInvoices();
   }, []);
 
-
-  // OverdueBarChart-like logic: show all invoices for the selected project, grouped by aging period and date type
-  // This will allow the user to see the breakdown for each period and date type
-  const overdueAgingData = useMemo(() => {
-    // Only 'Under process' status
-    const filtered = invoices.filter(inv => inv.status === 'Under process');
-    // Project filter
-    const projectFiltered = projectFilter && projectFilter !== 'all'
-      ? filtered.filter(inv => Array.isArray(inv.project) ? inv.project.includes(projectFilter) : inv.project === projectFilter)
-      : filtered;
-    // For each aging period, count for both invoiceDate and submissionDate
-    const now = Date.now();
-    const agingCounts: Record<string, { invoiceDate: number; submissionDate: number }> = {};
-    agingPeriods.forEach(period => {
-      agingCounts[period.value] = { invoiceDate: 0, submissionDate: 0 };
-    });
-    projectFiltered.forEach(inv => {
-      // Invoice Date
-      const invDate = inv.invoiceDate ? new Date(inv.invoiceDate).getTime() : null;
-      if (invDate && !isNaN(invDate)) {
-        const ageInMs = now - invDate;
-        agingPeriods.forEach(period => {
-          if (ageInMs >= period.ms) agingCounts[period.value].invoiceDate++;
-        });
+  // Update URL
+  useEffect(() => {
+      const params = new URLSearchParams();
+      if (project !== 'All Projects' && project !== 'all') params.set("project", project);
+      if (state !== 'All States' && state !== 'all') params.set("state", state);
+      if (statusFilter.length > 0 && statusFilter[0] !== 'all') params.set("status", statusFilter[0]);
+      if (financialYear !== 'all') params.set("financialYear", financialYear);
+      if (billCategory) params.set("billCategory", billCategory);
+      if (dateRange[0] && dateRange[1]) {
+          params.set("dateRange", `${dateRange[0].toISOString()},${dateRange[1].toISOString()}`);
       }
-      // Submission Date
-      const subDate = inv.submissionDate ? new Date(inv.submissionDate).getTime() : null;
-      if (subDate && !isNaN(subDate)) {
-        const ageInMs = now - subDate;
-        agingPeriods.forEach(period => {
-          if (ageInMs >= period.ms) agingCounts[period.value].submissionDate++;
-        });
-      }
-    });
-    return agingPeriods.map(period => ({
-      label: period.label,
-      value: period.value,
-      invoiceDate: agingCounts[period.value].invoiceDate,
-      submissionDate: agingCounts[period.value].submissionDate,
-    }));
-  }, [invoices, projectFilter]);
+      // preserve dateType if present
+      if (dateType) params.set("date", dateType);
+      setSearchParams(params);
+  }, [project, state, statusFilter, financialYear, dateRange, dateType, billCategory, setSearchParams]);
 
-  // Strictly filter invoices based on project, date, and timeframe (as per user requirements)
+
+  // Pagination
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 30;
+
+  // Reset page when filters change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [project, state, statusFilter, financialYear, dateRange, search, billCategory]);
+
+  const handleClearFilters = () => {
+    setProject('All Projects');
+    setState('All States');
+    setFinancialYear('all');
+    setStatusFilter(['all']); 
+    setDateRange([null, null]);
+    setBillCategory('');
+    setSearch('');
+  };
+
   const filteredInvoices = useMemo(() => {
-    if (!projectFilter || !dateFilter || !timeframeFilter) return [];
-    const now = Date.now();
-    const ms = timeframeMap[timeframeFilter] || timeframeMap["6m"];
-    const cutoff = now - ms;
     return invoices.filter((inv) => {
-      // Only 'Under process' status
-      if (inv.status !== 'Under process') return false;
-      // Project filter
-      if (projectFilter !== 'all') {
-        if (Array.isArray(inv.project)) {
-          if (!inv.project.includes(projectFilter)) return false;
-        } else {
-          if (inv.project !== projectFilter) return false;
-        }
+      // 1. Project
+      if (project !== 'All Projects' && project !== 'all') {
+         // Assuming project is string or array
+         const p = project; // clean var
+         if (Array.isArray(inv.project)) {
+             if (!inv.project.includes(p)) return false;
+         } else {
+             if (inv.project !== p) return false;
+         }
       }
-      // Date filter
-      const dateValue = inv[dateFilter as 'invoiceDate' | 'submissionDate'];
-      if (!dateValue) return false;
-      const dateMs = new Date(dateValue).getTime();
-      if (isNaN(dateMs)) return false;
-      // Timeframe: only include if date is less than or equal to cutoff (i.e., older than cutoff)
-      if (dateMs > cutoff) return false;
-      // Search filter
-      if (search && !String(inv.invoiceNumber || '').toLowerCase().includes(search.toLowerCase())) return false;
+      
+      // 2. State
+      if (state !== 'All States' && state !== 'all') {
+          if (inv.state !== state) return false;
+      }
+
+      // Bill Category Filter
+      if (billCategory && inv.mybillCategory !== billCategory) return false;
+
+      // 3. Status
+      if (statusFilter.length > 0 && statusFilter[0] !== 'all') {
+          if (inv.status !== statusFilter[0]) return false;
+      }
+
+      // 4. Financial Year
+      if (financialYear !== 'all') {
+          const [startStr, endStr] = financialYear.split('-');
+          const startYear = parseInt(startStr);
+          const endYear = parseInt(endStr);
+          // Logic for FY: Apr 1 startYear to Mar 31 endYear
+           // Use invoiceDate
+           if (!inv.invoiceDate) return false;
+           const d = new Date(inv.invoiceDate);
+           const fyStart = new Date(`${startYear}-04-01`);
+           const fyEnd = new Date(`${endYear}-03-31`);
+           fyEnd.setHours(23, 59, 59, 999); // End of day
+           if (d < fyStart || d > fyEnd) return false;
+      }
+
+      // 5. Date Range
+      if (dateRange[0] && dateRange[1]) {
+          const targetDateStr = (dateType === 'submissionDate') ? inv.submissionDate : inv.invoiceDate;
+           
+          const dVal = targetDateStr ? new Date(targetDateStr).getTime() : null;
+          if (!dVal || isNaN(dVal)) return false;
+          
+          const start = new Date(dateRange[0]);
+          start.setHours(0,0,0,0);
+          const end = new Date(dateRange[1]);
+          end.setHours(23,59,59,999);
+          if (dVal < start.getTime() || dVal > end.getTime()) return false;
+      }
+
+      // 6. Search
+      if (search) {
+         if (!String(inv.invoiceNumber || '').toLowerCase().includes(search.toLowerCase())) return false;
+      }
+
       return true;
     });
-  }, [invoices, projectFilter, dateFilter, timeframeFilter, search]);
+  }, [invoices, project, state, statusFilter, financialYear, dateRange, search, financialYearOptions, dateType, billCategory]);
+
+  const paginatedInvoices = useMemo(() => {
+    const start = (currentPage - 1) * itemsPerPage;
+    return filteredInvoices.slice(start, start + itemsPerPage);
+  }, [filteredInvoices, currentPage]);
+
+  const totalPages = Math.ceil(filteredInvoices.length / itemsPerPage);
+
 
   return (
     <Stack>
@@ -202,17 +256,26 @@ export default function Overdue() {
       <Group justify="space-between" align="flex-start" mb="md">
         <Stack gap="xs">
           <Group gap="xs">
-            <Title order={2}>Overdue Invoices</Title>
-            {projectFilter && (
-              <Badge color="blue" size="lg" variant="filled">{projectFilter}</Badge>
-            )}
+           <Stack gap="xs">
+  <Title order={2}>Overdue Invoices</Title>
+  
+  <Text size="sm" c="dimmed" fw={500}>
+    Number of invoices available : {filteredInvoices.length}
+  </Text>
+
+  {/* {(project !== 'All Projects' && project !== 'all') && (
+    <Badge color="blue" size="lg" variant="filled">
+      {project}
+    </Badge>
+  )} */}
+</Stack>
           </Group>
           <Text c="dimmed" size="sm">
-            View and track all overdue invoices with status "Under process" for the selected project, date, and timeframe.
+            View and track invoices. Use filters to narrow down to overdue/under process.
           </Text>
         </Stack>
         <Button
-          variant="subtle"
+          variant="light"
           color="gray"
           leftSection={<IconArrowLeft size={18} />}
           onClick={() => navigate('/dashboard-2')}
@@ -230,33 +293,31 @@ export default function Overdue() {
           onChange={(e) => setSearch(e.currentTarget.value)}
           style={{ width: "200px" }}
         />
-        <Select
-          placeholder="Project"
-          value={projectFilter}
-          onChange={v => setProjectFilter(v || "all")}
-          data={projectOptions}
-          style={{ width: 180 }}
-          clearable={false}
-          searchable
-        />
-        <Select
-          placeholder="Consideration Date"
-          value={dateFilter}
-          onChange={v => setDateFilter(v || "invoiceDate")}
-          data={dateOptions}
-          style={{ width: 180 }}
-          clearable={false}
-        />
-        <Select
-          placeholder="Timeframe"
-          value={timeframeFilter}
-          onChange={v => setTimeframeFilter(v || "6m")}
-          data={timeframeOptions}
-          style={{ width: 140 }}
-          clearable={false}
-        />
+         <DashboardFilters
+              project={project}
+              setProject={setProject}
+              projectOptions={projectOptions}
+              state={state}
+              setState={setState}
+              stateOptions={stateOptions}
+              financialYear={financialYear}
+              setFinancialYear={setFinancialYear}
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              financialYearOptions={financialYearOptions as any}
+              statusFilter={statusFilter}
+              setStatusFilter={setStatusFilter}
+              statusOptionsList={statusOptionsList}
+              dateRange={dateRange}
+              setDateRange={setDateRange}
+              isFilterActive={isFilterActive}
+              onClearFilters={handleClearFilters}
+              billCategory={billCategory}
+              setBillCategory={setBillCategory}
+              billCategoryOptions={billCategoryOptions}
+            />
       </Group>
       {filteredInvoices.length > 0 ? (
+        <>
         <Table striped highlightOnHover withTableBorder>
           <Table.Thead>
             <Table.Tr>
@@ -270,10 +331,11 @@ export default function Overdue() {
               <Table.Th>Net Payable (₹)</Table.Th>
               <Table.Th>Amount Paid (₹)</Table.Th>
               <Table.Th>Balance (₹)</Table.Th>
+              <Table.Th>Status</Table.Th> {/* Added Status Column */}
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {filteredInvoices.map((invoice) => {
+            {paginatedInvoices.map((invoice) => {
               // Calculate values (fallbacks to 0 if missing)
               const basicAmount = Number(invoice.basicAmount ?? 0);
               const gstAmount = Number(invoice.gstAmount ?? 0);
@@ -301,14 +363,33 @@ export default function Overdue() {
                   <Table.Td>₹{formatMoney(netPayable)}</Table.Td>
                   <Table.Td>₹{formatMoney(amountPaid)}</Table.Td>
                   <Table.Td>₹{formatMoney(balance)}</Table.Td>
+                   <Table.Td>
+                       <Badge
+                            color={
+                              invoice.status === "Paid"
+                                ? "#20c997"
+                                : invoice.status === "Under process"
+                                ? "#228be6"
+                                : invoice.status === "Cancelled"
+                                ? "#fa5252"
+                                : "#FFBF00"
+                            }
+                          >
+                        {invoice.status || "-"}
+                      </Badge>
+                   </Table.Td>
                 </Table.Tr>
               );
             })}
           </Table.Tbody>
         </Table>
+            <Group justify="center" mt="md" pb="md">
+            <Pagination total={totalPages} value={currentPage} onChange={setCurrentPage} />
+        </Group>
+        </>
       ) : (
         <Text ta="center" mt="lg" c="dimmed">
-          No overdue invoices found.
+          No invoices found matching filters.
         </Text>
       )}
     </Stack>

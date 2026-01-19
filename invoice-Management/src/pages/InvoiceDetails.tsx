@@ -23,7 +23,9 @@ import {
   rem,
   Grid,
   Button,
+  Box,
 } from "@mantine/core";
+import { IconArrowLeft } from "@tabler/icons-react";
 import axios from "axios";
 import Cookies from "js-cookie";
 import jsPDF from "jspdf";
@@ -186,7 +188,7 @@ export default function InvoiceDetails() {
     finalY += 6;
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const totalDeductionVal = num((invoice as any).totalDeduction || invoice.totalDeductions);
+    const totalDeductionVal = num(invoice.totalDeduction);
     const netPayable = num(invoice.netPayable as number | string);
     const balance = num(invoice.balance);
 
@@ -289,34 +291,29 @@ export default function InvoiceDetails() {
       <Paper 
         p="0" 
         radius="0" 
-        style={{ 
-          background: "#ffffff",
-          boxShadow: "0 4px 12px rgba(0, 0, 0, 0.08)"
-        }}
+        shadow="xs"
       >
         <Stack gap="0" style={{ maxWidth: 1200, margin: "0 auto" }}>
-          <div style={{ padding: "1rem 2rem", display: "flex", justifyContent: "flex-end" }}>
-            <Button variant="subtle" size="sm" onClick={() => navigate("/dashboard-2")}>
-              ← Back to Dashboard
-            </Button>
-          </div>
-          <div style={{ padding: "2rem 2rem 3rem 2rem" }}>
-            <Group justify="space-between" align="flex-start" wrap="wrap" gap="2rem">
-              <Stack gap="xl" style={{ flex: 1, minWidth: 300 }}>
+          <Box p={{ base: 'md', sm: '2rem 2rem 3rem 2rem' }}>
+            <Group justify="space-between" align="flex-start" wrap="wrap" gap="lg">
+              <Stack gap="xl" style={{ flex: 1, minWidth: 250 }}>
                 <div>
-                  <Text size="xs" c="gray.6" tt="uppercase" fw={600} >Invoice Document</Text>
+                  <Group justify="space-between" align="flex-start">
+                  <div>
+                  <Text size="xs" c="dimmed" tt="uppercase" fw={600} >Invoice Document</Text>
                   <Title 
                     order={1} 
                     style={{ 
                       fontSize: rem(44), 
                       fontWeight: 900, 
-                      color: "#1a1a1a",
                       marginTop: "0.75rem",
                       letterSpacing: "-1px"
                     }}
                   >
                     #{invoice.invoiceNumber}
                   </Title>
+                  </div>
+                  </Group>
                 </div>
                 <Group gap="md">
                   <Badge 
@@ -335,25 +332,33 @@ export default function InvoiceDetails() {
                   >
                     {invoice.status === "Paid" ? "✓ " : ""}{invoice.status}
                   </Badge>
-                  <Text c="gray.7" fw={500} size="sm">Invoice Date • {fmtDate(invoice.invoiceDate)}</Text>
+                  <Text c="dimmed" fw={500} size="sm">Invoice Date • {fmtDate(invoice.invoiceDate)}</Text>
                 </Group>
               </Stack>
               
-              <Group gap="xl" align="flex-start">
+              <Stack gap="xs" align="flex-end">
+                <Button 
+                  variant="light" 
+                  color="gray"
+                  leftSection={<IconArrowLeft size={18} />}
+                  onClick={() => navigate("/dashboard-2")}
+                >
+                  Back to Dashboard
+                </Button>
+                <Group gap="xl" align="flex-start">
                 <Paper 
                   p="lg" 
                   radius="lg" 
                   shadow="sm"
                   withBorder
+                  bg="var(--mantine-color-gray-light)"
                   style={{ 
-                    background: "#f8f9fa",
-                    border: "1px solid #e9ecef",
                     minWidth: "160px",
                     textAlign: "center"
                   }}
                 >
                   <Stack gap="sm">
-                    <Text size="xs" c="gray.6" tt="uppercase" fw={600} >Net Payable</Text>
+                    <Text size="xs" c="dimmed" tt="uppercase" fw={600} >Net Payable</Text>
                     <Text fw={900} c="blue.7" style={{ fontSize: rem(26) }}>₹{num(netPayable).toLocaleString()}</Text>
                   </Stack>
                 </Paper>
@@ -363,22 +368,22 @@ export default function InvoiceDetails() {
                   radius="lg" 
                   shadow="sm"
                   withBorder
+                  bg={balance > 0 ? "var(--mantine-color-red-light)" : "var(--mantine-color-green-light)"}
                   style={{ 
-                    background: balance > 0 ? "#fff5f5" : "#f0fff4",
-                    border: balance > 0 ? "1px solid #ffe0e0" : "1px solid #e0f9e3",
                     minWidth: "160px",
-                    textAlign: "center"
+                    textAlign: "center",
+                    borderColor: balance > 0 ? "var(--mantine-color-red-3)" : "var(--mantine-color-green-3)"
                   }}
                 >
                   <Stack gap="sm">
-                    <Text size="xs" c="gray.6" tt="uppercase" fw={600} >Balance Due</Text>
+                    <Text size="xs" c="dimmed" tt="uppercase" fw={600} >Balance Due</Text>
                     <Text fw={900} c={balance > 0 ? "red.7" : "green.7"} style={{ fontSize: rem(26) }}>₹{num(balance).toLocaleString()}</Text>
-                    {/* <Text fw={800} c={balance > 0 ? "red.8" : "green.8"} size="lg">₹{num(balance).toLocaleString()}</Text> */}
                   </Stack>
                 </Paper>
               </Group>
+             </Stack>
             </Group>
-          </div>
+          </Box>
         </Stack>
       </Paper>
 
@@ -387,9 +392,9 @@ export default function InvoiceDetails() {
         <Stack gap="lg" style={{ width: "100%", maxWidth: 1000 }}>
           
           {/* Basic Info Card */}
-          <Paper p="lg" radius="lg" shadow="md" withBorder style={{ background: "#fff" }}>
+          <Paper p="lg" radius="lg" shadow="md" withBorder>
             <Stack gap="md">
-              <Title order={4} style={{ fontSize: rem(18), fontWeight: 700, color: "#1a1a1a" }}>
+              <Title order={4} style={{ fontSize: rem(18), fontWeight: 700 }}>
                 📋 Invoice Information
               </Title>
               <Grid gutter="xl">
@@ -452,7 +457,7 @@ export default function InvoiceDetails() {
           <Grid gutter="lg">
             {/* Left: Basic Amount */}
             <Grid.Col span={{ base: 12, sm: 6 }}>
-              <Paper p="lg" radius="lg" shadow="md" withBorder style={{ background: "#f8f9ff" }}>
+              <Paper p="lg" radius="lg" shadow="md" withBorder bg="var(--mantine-color-blue-light)">
                 <Stack gap="md">
                   <Title order={4} style={{ fontSize: rem(16), fontWeight: 700 }}>💰 Basic Amount</Title>
                   <Stack gap="xs">
@@ -480,7 +485,7 @@ export default function InvoiceDetails() {
 
             {/* Right: Payment Status */}
             <Grid.Col span={{ base: 12, sm: 6 }}>
-              <Paper p="lg" radius="lg" shadow="md" withBorder style={{ background: "#f0fff4" }}>
+              <Paper p="lg" radius="lg" shadow="md" withBorder bg="var(--mantine-color-green-light)">
                 <Stack gap="md">
                   <Title order={4} style={{ fontSize: rem(16), fontWeight: 700 }}>✅ Payment Status</Title>
                   <Stack gap="xs">
@@ -509,7 +514,7 @@ export default function InvoiceDetails() {
 
 
           {/* Deductions Section */}
-          <Paper p="lg" radius="lg" shadow="md" withBorder style={{ background: "#fff5f5" }}>
+          <Paper p="lg" radius="lg" shadow="md" withBorder bg="var(--mantine-color-red-light)">
             <Stack gap="md">
               <Title order={4} style={{ fontSize: rem(16), fontWeight: 700 }}>📊 Deductions & Adjustments</Title>
               <Grid gutter="md">
@@ -571,9 +576,9 @@ export default function InvoiceDetails() {
           </Paper>
 
           {/* Invoice Documents Section */}
-          <Paper p="lg" radius="lg" shadow="md" withBorder style={{ background: '#f8f9ff' }}>
+          <Paper p="lg" radius="lg" shadow="md" withBorder bg="var(--mantine-color-blue-light)">
             <Stack gap="md">
-              <Title order={4} style={{ fontSize: rem(16), fontWeight: 700, color: '#1a1a1a' }}>📁 Invoice Documents</Title>
+              <Title order={4} style={{ fontSize: rem(16), fontWeight: 700 }}>📁 Invoice Documents</Title>
               <Grid gutter="lg">
                 <Grid.Col span={{ base: 12, sm: 4 }}>
                   <Stack gap="xs" align="flex-start" style={{ padding: '0 0.5rem' }}>
@@ -584,7 +589,6 @@ export default function InvoiceDetails() {
                         target="_blank"
                         rel="noopener noreferrer"
                         style={{
-                          color: '#1971c2',
                           fontWeight: 500,
                           textDecoration: 'underline',
                           wordBreak: 'break-all',
@@ -608,7 +612,6 @@ export default function InvoiceDetails() {
                         target="_blank"
                         rel="noopener noreferrer"
                         style={{
-                          color: '#1971c2',
                           fontWeight: 500,
                           textDecoration: 'underline',
                           wordBreak: 'break-all',
@@ -632,7 +635,6 @@ export default function InvoiceDetails() {
                         target="_blank"
                         rel="noopener noreferrer"
                         style={{
-                          color: '#1971c2',
                           fontWeight: 500,
                           textDecoration: 'underline',
                           wordBreak: 'break-all',
@@ -655,7 +657,7 @@ export default function InvoiceDetails() {
       </div>
 
       {/* Footer Buttons */}
-      <Paper p="lg" radius="0" shadow="md" style={{ background: "rgba(255, 255, 255, 0.95)" }}>
+      <Paper p="lg" radius="0" shadow="md" bg="var(--mantine-color-body)">
         <Group justify="center" gap="lg" style={{ maxWidth: 1000, margin: "0 auto" }}>
           <Button variant="outline" size="lg" onClick={() => navigate(-1)}>
             ← Back

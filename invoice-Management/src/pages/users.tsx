@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useMemo } from "react";
 import {
   Table,
   TextInput,
@@ -19,6 +19,7 @@ import { modals } from "@mantine/modals";
 import { notifySuccess, notifyError } from "../lib/utils/notify";
 import Cookies from "js-cookie";
 import { useForm } from "@mantine/form";
+import { jwtDecode } from "jwt-decode";
 
 type User = {
   id: string;
@@ -37,7 +38,22 @@ export default function Users() {
   const [dropdownOpen, setDropdownOpen] = useState<string | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
 
+
+
   const token = Cookies.get("token");
+
+  const currentUserId = useMemo(() => {
+    if (token) {
+        try {
+            const decoded: any = jwtDecode(token);
+            return decoded.id;
+        } catch (e ) {
+          console.log(e);
+            return null;
+        }
+    }
+    return null;
+  }, [token]);
 
   // Fetch users
   const fetchUsers = useCallback(async () => {
@@ -119,11 +135,12 @@ export default function Users() {
 
   // Add user form
   const addUserForm = useForm({
-    initialValues: { name: "", email: "", password: "" },
+    initialValues: { name: "", email: "", password: "", confirmPassword: "" },
     validate: {
       name: (v) => (v.trim().length < 2 ? "Name too short" : null),
       email: (v) => (/^\S+@\S+$/.test(v) ? null : "Invalid email"),
       password: (v) => (v.length < 6 ? "Password must be at least 6 chars" : null),
+      confirmPassword: (v, values) => (v !== values.password ? "Passwords did not match" : null),
     },
   });
 
@@ -217,6 +234,7 @@ setAddModalOpen(false);
                         variant="light"
                         onClick={() => handleDelete(user.id)}
                         size="sm"
+                        disabled={user.id === currentUserId}
                       >
                         <IconTrash size={16} />
                       </ActionIcon>
@@ -227,6 +245,7 @@ setAddModalOpen(false);
                         onClick={() =>
                           setDropdownOpen(dropdownOpen === user.id ? null : user.id)
                         }
+                        disabled={user.id === currentUserId}
                       >
                         Assign
                       </Button>
@@ -284,6 +303,12 @@ setAddModalOpen(false);
               placeholder="Enter password"
               type="password"
               {...addUserForm.getInputProps("password")}
+            />
+            <TextInput
+              label="Confirm Password"
+              placeholder="Re-enter password"
+              type="password"
+              {...addUserForm.getInputProps("confirmPassword")}
             />
 
             <Group justify="flex-end" mt="md">

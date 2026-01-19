@@ -14,8 +14,8 @@ import {
   Paper,
   Divider,
   FileInput,
-  ActionIcon,
-  Tooltip,
+  // ActionIcon,
+  // Tooltip,
 } from "@mantine/core";
 import { DatePickerInput } from "@mantine/dates";
 import axios from "axios";
@@ -23,7 +23,7 @@ import { notifySuccess, notifyError, notifyWarning } from "../lib/utils/notify";
 import { usePrefillInvoiceForm } from "../hooks/usePrefillInvoiceForm";
 import type { Invoice } from "@/interface/Invoice";
 import Cookies from "js-cookie";
-import { IconUpload, IconEye, IconTrash } from "@tabler/icons-react";
+import { IconUpload } from "@tabler/icons-react";
 
 type InvoiceFormProps = {
   onSubmit?: (data: { client: string; amount: number }) => void;
@@ -83,7 +83,7 @@ export default function InvoiceForm({
     "GAIL": "Direct",
     "BGCL": "Direct",
     "STP": "Direct",
-    "Bharat Net": "Direct",
+    "BHARAT NET": "Direct",
     "NFS AMC": "Back To Back",
   };
 
@@ -397,7 +397,7 @@ export default function InvoiceForm({
   };
 
   // Disable submit if status is Paid and balance is not 0
-  const isPaidAndBalanceNotZero = isPaid && balance !== 0;
+  const isPaidAndBalanceNotZero = isPaid && Number(balance.toFixed(2)) !== 0;
   const isSubmitDisabled =
     loading ||
     !project ||
@@ -494,7 +494,30 @@ export default function InvoiceForm({
                   <DatePickerInput
                     label="Invoice Date"
                     value={invoiceDate}
-                    onChange={(v) => setInvoiceDate(v ? new Date(v) : null)}
+                    onChange={(newDate) => {
+                      // 1. Update Invoice Date
+                      const d = newDate ? new Date(newDate) : null;
+                      setInvoiceDate(d);
+
+                      // 2. Auto-Correction
+                      if (d) {
+                         const dTime = d.getTime();
+                         
+                         // Submission Date must be >= Invoice Date
+                         if (submissionDate && submissionDate.getTime() < dTime) {
+                            setSubmissionDate(null);
+                         }
+                         
+                         // Payment Date must be STICTLY GREATER than Invoice Date ( > dTime )
+                         // So if paymentDate <= Invoice Date, reset it.
+                         if (paymentDate && paymentDate.getTime() <= dTime) {
+                            setPaymentDate(null);
+                         }
+                      } else {
+                         setSubmissionDate(null);
+                         setPaymentDate(null);
+                      }
+                    }}
                     required
                     maxDate={new Date()}
                   />
@@ -505,18 +528,17 @@ export default function InvoiceForm({
                     label="Submission Date"
                     value={submissionDate}
                     onChange={(v) => setSubmissionDate(v ? new Date(v) : null)}
-                    minDate={(() => {
-                      if (!invoiceDate) return undefined;
-                      const d = new Date(invoiceDate);
-                      d.setDate(d.getDate());
-                      return d;
-                    })()}
+                    // 1. Restriction: minDate is Invoice Date
+                    minDate={invoiceDate || undefined} 
                     maxDate={new Date()}
-                    // required
-                    disabled={!invoiceDate}
+                    // 3. Dependency: Disabled until Invoice Date is selected
+                    disabled={!invoiceDate} 
                   />
                   <NumberInput
                     label="Basic Amount"
+                    hideControls
+                    min={0}
+                    allowNegative={false}
                     value={basicAmount}
                     decimalScale={2}
                     onChange={(val) =>
@@ -665,6 +687,9 @@ export default function InvoiceForm({
                   <NumberInput
                     label="Passed Amount by Client"
                     value={passedAmount}
+                    hideControls
+                    min={0}
+                    allowNegative={false}
                     decimalScale={2}
                     onChange={(val) =>
                       setPassedAmount(typeof val === "number" ? val : "")
@@ -675,6 +700,9 @@ export default function InvoiceForm({
                     <NumberInput
                       label="Retention"
                       value={retention}
+                      hideControls
+                      min={0}
+                      allowNegative={false}
                       decimalScale={2}
                       onChange={(val) =>
                         setRetention(typeof val === "number" ? val : "")
@@ -683,6 +711,9 @@ export default function InvoiceForm({
                     <NumberInput
                       label="GST Withheld"
                       value={gstWithheld}
+                      hideControls
+                      min={0}
+                      allowNegative={false}
                       decimalScale={2}
                       onChange={(val) =>
                         setGstWithheld(typeof val === "number" ? val : "")
@@ -693,6 +724,9 @@ export default function InvoiceForm({
                   <Group grow>
                     <NumberInput
                       label="TDS"
+                      hideControls
+                      min={0}
+                      allowNegative={false}
                       decimalScale={2}
                       value={tds}
                       onChange={(val) =>
@@ -701,6 +735,9 @@ export default function InvoiceForm({
                     />
                     <NumberInput
                       label="GST TDS"
+                      hideControls
+                      min={0}
+                      allowNegative={false}
                       decimalScale={2}
                       value={gstTds}
                       onChange={(val) =>
@@ -712,6 +749,9 @@ export default function InvoiceForm({
                   <Group grow>
                     <NumberInput
                       label="BOCW"
+                      hideControls
+                      min={0}
+                      allowNegative={false}
                       decimalScale={2}
                       value={bocw}
                       onChange={(val) =>
@@ -720,6 +760,9 @@ export default function InvoiceForm({
                     />
                     <NumberInput
                       label="Low Depth Ded."
+                      hideControls
+                      min={0}
+                      allowNegative={false}
                       decimalScale={2}
                       value={lowDepth}
                       onChange={(val) =>
@@ -731,6 +774,9 @@ export default function InvoiceForm({
                   <Group grow>
                     <NumberInput
                       label="LD"
+                      hideControls
+                      min={0}
+                      allowNegative={false}
                       decimalScale={2}
                       value={ld}
                       onChange={(val) =>
@@ -739,6 +785,9 @@ export default function InvoiceForm({
                     />
                     <NumberInput
                       label="SLA Penalty"
+                      hideControls
+                      min={0}
+                      allowNegative={false}
                       decimalScale={2}
                       value={slaPenalty}
                       onChange={(val) =>
@@ -750,6 +799,9 @@ export default function InvoiceForm({
                   <Group grow>
                     <NumberInput
                       label="Penalty"
+                      hideControls
+                      min={0}
+                      allowNegative={false}
                       decimalScale={2}
                       value={penalty}
                       onChange={(val) =>
@@ -758,6 +810,9 @@ export default function InvoiceForm({
                     />
                     <NumberInput
                       label="Other Ded."
+                      hideControls
+                      min={0}
+                      allowNegative={false}
                       decimalScale={2}
                       value={otherDeduction}
                       onChange={(val) =>
@@ -798,6 +853,9 @@ export default function InvoiceForm({
                   <Group grow>
                     <NumberInput
                       label="Amount Paid By Client"
+                      hideControls
+                      min={0}
+                      allowNegative={false}
                       value={amountPaid}
                       onChange={(val) =>
                         setAmountPaid(typeof val === "number" ? val : "")
@@ -807,19 +865,16 @@ export default function InvoiceForm({
                       label="Payment Date"
                       value={paymentDate}
                       onChange={(v) => setPaymentDate(v ? new Date(v) : null)}
+                      // 1. Restriction: minDate is Invoice Date + 1 Day
                       minDate={(() => {
-                        if (submissionDate) {
-                          const d = new Date(submissionDate);
-                          d.setDate(d.getDate() + 1);
-                          return d;
-                        } else if (invoiceDate) {
-                          const d = new Date(invoiceDate);
-                          d.setDate(d.getDate() + 1);
-                          return d;
-                        }
-                        return undefined;
+                        if (!invoiceDate) return undefined;
+                        const d = new Date(invoiceDate);
+                        d.setDate(d.getDate() + 1);
+                        return d;
                       })()}
                       maxDate={new Date()}
+                      // 3. Dependency: Disabled until Invoice Date is selected
+                      disabled={!invoiceDate}
                       required
                     />
                   </Group>
@@ -832,7 +887,7 @@ export default function InvoiceForm({
                     }
                     disabled
                     error={
-                      isPaid && balance !== 0
+                      isPaid && Number(balance.toFixed(2)) !== 0
                         ? "Net Payable should be equal to Amount Paid by Client"
                         : (isCreditOrCancelled && balance !== 0
                           ? "Balance must be zero for this status"

@@ -283,7 +283,7 @@ export default function User_invoice() {
 
           {/* Pagination: Show only if more than 30 invoices */}
           {filteredInvoices.length > PAGE_SIZE && (
-            <Group justify="center" mt="md">
+            <Group justify="center" mt="md" pb="md">
               <Pagination
                 value={page}
                 onChange={setPage}

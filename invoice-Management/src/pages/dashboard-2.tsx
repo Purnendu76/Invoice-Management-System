@@ -13,11 +13,12 @@ import {
   IconSearch,
   IconChartBar,
   IconDashboard,
-  IconX 
+  IconReceipt2,
 } from '@tabler/icons-react';
 import {
   Container,
   Grid,
+  SimpleGrid,
   Card,
   Group,
   Stack,
@@ -27,22 +28,24 @@ import {
   Table,
   Badge,
   Loader,
-  SimpleGrid,
-  ScrollArea,
+  Paper,
+  Button,
+  Divider,
   Box,
   ThemeIcon,
-  rem,
-  Paper,
-  RingProgress,
-  Center,
-  Avatar,
-  ActionIcon,
-  Divider,
-  Button,
 } from '@mantine/core';
-import { DatePickerInput } from '@mantine/dates';
 import { DonutChart } from '@mantine/charts';
 import { motion } from 'framer-motion';
+import DashboardFilters from '../components/DashboardFilters';
+
+const formatIndianMoney = (value: number | string | undefined | null) => {
+  const numVal = Number(value || 0);
+  if (isNaN(numVal)) return "0.00";
+  return numVal.toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+};
 
 // --- Types & Helper Components ---
 
@@ -71,6 +74,7 @@ function OverdueBarChart({ data, project = 'All Projects' }: OverdueBarChartProp
     if (n <= 5) return 5 * pow;
     return 10 * pow;
   }
+
   
   const max = getNiceMax(maxRaw);
   const height = 220;
@@ -206,7 +210,7 @@ const deductionLabels = [
 
 // Status values
 const statusList = ['Paid', 'Under process', 'Credit Note Issued', 'Cancelled'];
-const statusColors = { 'Paid': 'teal', 'Cancelled': 'orange', 'Under process': 'blue', 'Credit Note Issued': 'gray' };
+// const statusColors = { 'Paid': 'teal', 'Cancelled': 'orange', 'Under process': 'blue', 'Credit Note Issued': 'gray' };
 const statusHexColors = { 'Paid': '#20c997', 'Cancelled': '#fa5252', 'Under process': '#228be6', 'Credit Note Issued': '#FFBF00' };
 
 const projectOptions = ['All Projects', 'NFS', 'GAIL', 'BGCL', 'STP', 'BHARAT NET', 'NFS AMC'];
@@ -236,7 +240,7 @@ function StatCard({ title, value, icon, color }) {
       <Group justify="space-between">
         <div>
           <Text c="dimmed" tt="uppercase" fw={700} size="xs">{title}</Text>
-          <Text fw={700} size="xl" mt="xs">₹{Number(value).toLocaleString()}</Text>
+          <Text fw={700} size="xl" mt="xs">₹{formatIndianMoney(value)}</Text>
         </div>
         <ThemeIcon color={color} variant="light" size="xl" radius="md">
           {icon}
@@ -272,23 +276,53 @@ function BarChart({ data }) {
           );
         })}
       </svg>
-      <Group justify="center" gap="md" mt="sm">
-        <Group gap={6}>
-          <Box w={10} h={10} bg="blue.6" style={{ borderRadius: 2 }} />
-          <Text size="xs" c="dimmed">Invoice Raised</Text>
+      <Group justify="center" gap="lg" mt="sm">
+        <Group gap={8} align="center">
+          <Box w={14} h={14} bg="#228be6" style={{ borderRadius: 3 }} />
+          <Text size="sm" fw={500}>Invoice Raised</Text>
         </Group>
-        <Group gap={6}>
-          <Box w={10} h={10} bg="#a3cff5" style={{ borderRadius: 2 }} />
-          <Text size="xs" c="dimmed">Invoice Approved</Text>
+        <Group gap={8} align="center">
+          <Box w={14} h={14} bg="#a3cff5" style={{ borderRadius: 3 }} />
+          <Text size="sm" fw={500}>Invoice Approved</Text>
         </Group>
       </Group>
     </Box>
   );
 }
 
+// Helper to build query string
+function buildFilterQuery({ project, state, financialYear, dateRange, status, billCategory }: any) {
+  const params = new URLSearchParams();
+  if (project && project !== 'All Projects') params.append('project', project);
+  if (state && state !== 'All States') params.append('state', state);
+  if (financialYear && financialYear !== 'all') params.append('financialYear', financialYear);
+  if (status) params.append('status', status);
+  if (billCategory) params.append('billCategory', billCategory);
+  if (dateRange && dateRange[0] && dateRange[1]) {
+     const start = dateRange[0] instanceof Date ? dateRange[0].toISOString() : new Date(dateRange[0]).toISOString();
+     const end = dateRange[1] instanceof Date ? dateRange[1].toISOString() : new Date(dateRange[1]).toISOString();
+     params.append('dateRange', `${start},${end}`);
+  }
+  return params.toString();
+}
+
 // 3. Pie Chart
-function PieChart({ data, projectFilter }) {
-  const chartData = (data || []).map((d) => ({ name: d.label, value: d.value, color: d.color }));
+function PieChart({ 
+  data, 
+  projectFilter, 
+  stateFilter, 
+  financialYearFilter, 
+  dateRangeFilter 
+}: { 
+  data: any[]; 
+  projectFilter: string; 
+  stateFilter?: string; 
+  financialYearFilter?: string; 
+  dateRangeFilter?: [Date | null, Date | null]; 
+}) {
+  const chartData = (data || [])
+    .map((d) => ({ name: d.label, value: d.value, color: d.color }))
+    .filter((d) => d.value > 0);
   const total = chartData.reduce((acc, d) => acc + d.value, 0);
   const chartLabel = `${total} Invoices`;
   const chartDataWithPercent = chartData.map((item) => ({
@@ -297,14 +331,20 @@ function PieChart({ data, projectFilter }) {
   }));
 
   const pieProps = {
-    onClick: (segment) => {
+    onClick: (segment: any) => {
       if (!segment || !segment.name) return;
-      let statusParam = segment.name.toLowerCase() === 'under process' ? 'Under%20Process' : encodeURIComponent(segment.name);
-      let url = `/select-status?status=${statusParam}`;
-      if (projectFilter && projectFilter !== 'All Projects') {
-        url += `&project=${encodeURIComponent(projectFilter)}`;
-      }
-      window.location.href = url;
+      const statusParam = segment.name;
+      
+      const query = buildFilterQuery({
+        project: projectFilter,
+        state: stateFilter,
+        financialYear: financialYearFilter,
+        dateRange: dateRangeFilter,
+        status: statusParam // Will be encoded by URLSearchParams or manual usage
+      });
+      // Note: segment.name might need specific handling if it has spaces/special chars, but let's stick to simple
+      
+      window.location.href = `/select-status?${query}`;
     },
     style: { cursor: 'pointer' },
   };
@@ -314,7 +354,7 @@ function PieChart({ data, projectFilter }) {
       <Group mb="md">
         <ThemeIcon variant="light" color="blue" size="lg" radius="xl"><IconFileInvoice size={20} /></ThemeIcon>
         <div>
-          <Title order={5} mb={0}>Invoice Status</Title>
+          <Title order={5}  c="black dark:text-white"size="sm" mb={0} >INVOICE STATUS</Title>
           <Text size="xs" c="dimmed">Total invoices: {total}</Text>
         </div>
       </Group>
@@ -347,13 +387,12 @@ function PieChart({ data, projectFilter }) {
 
 const Dashboard2 = () => {
   const [invoices, setInvoices] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
   
   // Filter States
   const [project, setProject] = useState('All Projects');
   const [state, setState] = useState('All States');
   const [billCategory, setBillCategory] = useState('');
-  const [dateRange, setDateRange] = useState([null, null]);
+  const [dateRange, setDateRange] = useState<[Date | null, Date | null]>([null, null]);
   const [financialYear, setFinancialYear] = useState('all');
   const statusOptionsList = [{ value: 'all', label: 'Status' }, ...statusList.map(s => ({ value: s, label: s }))];
   const [statusFilter, setStatusFilter] = useState<string[]>(['all']);
@@ -370,6 +409,21 @@ const Dashboard2 = () => {
     );
   }, [project, state, billCategory, financialYear, statusFilter, dateRange]);
 
+  // Custom handlers to ensure mutual exclusivity between Financial Year and Date Range
+  const handleFinancialYearChange = (val: string) => {
+    setFinancialYear(val);
+    if (val !== 'all') {
+      setDateRange([null, null]);
+    }
+  };
+
+  const handleDateRangeChange = (val: [Date | null, Date | null]) => {
+    setDateRange(val);
+    if (val[0] || val[1]) {
+      setFinancialYear('all');
+    }
+  };
+
   // --- Clear all filters ---
   const handleClearFilters = () => {
     setProject('All Projects');
@@ -379,10 +433,16 @@ const Dashboard2 = () => {
     setStatusFilter(['all']);
     setDateRange([null, null]);
   };
+    function formatDateToLong(dateInput: string | null | undefined): string {
+  if (!dateInput) return "-";
+  const [y, m, d] = dateInput.split("-").map(Number);
+  if (!y || !m || !d) return "-";
+  const date = new Date(y, m - 1, d);
+  return `${date.getDate()} ${date.toLocaleString("en-US", { month: "long" })} ${date.getFullYear()}`;
+}
 
   useEffect(() => {
     const fetchInvoices = async () => {
-      setLoading(true);
       try {
         const token = Cookies.get('token');
         const res = await axios.get('/api/v1/invoices', {
@@ -391,8 +451,6 @@ const Dashboard2 = () => {
         setInvoices(Array.isArray(res.data) ? res.data : []);
       } catch (err) {
         setInvoices([]);
-      } finally {
-        setLoading(false);
       }
     };
     fetchInvoices();
@@ -493,7 +551,7 @@ const Dashboard2 = () => {
     statusList.forEach(s => { statusMap[s] = 0; });
     filteredInvoices.forEach(inv => {
       const s = String(inv.status || '').trim();
-      if (statusMap.hasOwnProperty(s)) statusMap[s]++;
+      if (Object.prototype.hasOwnProperty.call(statusMap, s)) statusMap[s]++;
     });
     return Object.entries(statusMap).map(([label, value]) => ({ label, value, color: statusHexColors[label] }));
   }, [filteredInvoices]);
@@ -512,11 +570,14 @@ const Dashboard2 = () => {
   const navigate = useNavigate();
 
   const handleStatCardClick = () => {
-    if (project === 'All Projects') {
-      navigate('/admin-invoice');
-    } else {
-      navigate(`/project/${encodeURIComponent(project)}`);
-    }
+    const query = buildFilterQuery({
+      project,
+      state,
+      financialYear,
+      dateRange,
+      status: (statusFilter && statusFilter[0] !== 'all') ? statusFilter[0] : undefined
+    });
+    navigate(`/admin-invoice?${query}`);
   };
 
   return (
@@ -531,114 +592,34 @@ const Dashboard2 = () => {
                </ThemeIcon>
                <Title order={3}>Financial Dashboard</Title>
             </Group>
-            <Paper
-              shadow="0"
-              radius="md"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 12,
-                flexWrap: 'wrap',
-              }}
-            >
-              <Select
-                placeholder="Project"
-                value={project === 'All Projects' ? '' : project}
-                onChange={val => setProject(val || 'All Projects')}
-                data={projectOptions.map(p => ({ value: p === 'All Projects' ? '' : p, label: p }))}
-                w={170}
-                size="sm"
-                radius="md"
-                clearable={project !== 'All Projects'}
-                withinPortal
-                searchable
-              />
-              <Select
-                placeholder="State"
-                value={state === 'All States' ? '' : state}
-                onChange={val => setState(val || 'All States')}
-                data={stateOptions.map(s => ({ value: s === 'All States' ? '' : s, label: s }))}
-                w={140}
-                size="sm"
-                radius="md"
-                clearable={state !== 'All States'}
-                withinPortal
-                searchable
-              />
-              <Select
-                placeholder="Financial Year"
-                value={financialYear === 'all' ? '' : financialYear}
-                onChange={val => setFinancialYear(val || 'all')}
-                data={financialYearOptions.map(opt => ({ value: opt.value === 'all' ? '' : opt.value, label: opt.label }))}
-                w={180}
-                size="sm"
-                radius="md"
-                clearable={financialYear !== 'all'}
-                withinPortal
-              />
-              <Select
-                placeholder="Status"
-                value={statusFilter[0] === 'all' ? '' : statusFilter[0]}
-                onChange={val => {
-                  if (!val || val === 'all' || val === '') setStatusFilter(['all']);
-                  else setStatusFilter([val]);
-                }}
-                data={statusOptionsList.map(opt => ({
-                  value: opt.value === 'all' ? '' : opt.value,
-                  label: String(opt.label)
-                    .split(' ')
-                    .map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
-                    .join(' ')
-                }))}
-                w={150}
-                size="sm"
-                radius="md"
-                clearable={statusFilter[0] !== 'all'}
-                withinPortal
-              />
-              <DatePickerInput
-                type="range"
-                value={dateRange}
-                onChange={setDateRange}
-                placeholder="Select date range"
-                w={180}
-                size="sm"
-                radius="md"
-                clearable
-                dropdownType="modal"
-                allowSingleDateInRange
-                maxDate={new Date(2100, 11, 31)}
-                minDate={new Date(2000, 0, 1)}
-                label={null}
-                withinPortal
-                disabled={financialYear !== 'all'}
-              />
-              
-              {/* --- CLEAR BUTTON --- */}
-              <Button 
-                variant="subtle" 
-                color="red" 
-                size="sm" 
-                radius="md"
-                leftSection={<IconX size={16} />}
-                disabled={!isFilterActive} // Disable if no filters are active
-                onClick={handleClearFilters}
-              >
-                Clear
-              </Button>
-              {/* -------------------- */}
-
-              <Divider orientation="vertical" mx={4} />
-              <ActionIcon variant="light" size="lg" radius="md"><IconBell size={18} /></ActionIcon>
-              <Avatar radius="xl" color="blue">AD</Avatar>
-            </Paper>
+            <DashboardFilters
+              project={project}
+              setProject={setProject}
+              projectOptions={projectOptions}
+              state={state}
+              setState={setState}
+              stateOptions={stateOptions}
+              financialYear={financialYear}
+              setFinancialYear={handleFinancialYearChange}
+              financialYearOptions={financialYearOptions}
+              statusFilter={statusFilter}
+              setStatusFilter={setStatusFilter}
+              statusOptionsList={statusOptionsList}
+              dateRange={dateRange}
+              setDateRange={handleDateRangeChange}
+              isFilterActive={isFilterActive}
+              onClearFilters={handleClearFilters}
+              billCategory={billCategory}
+              setBillCategory={setBillCategory}
+              billCategoryOptions={billCategoryOptions}
+            />
           </Group>
         </Paper>
 
         {/* Stats Grid */}
-        <Group mb="xl" gap="md" align="stretch" style={{ width: '100%', flexWrap: 'nowrap' }}>
+        <SimpleGrid cols={{ base: 1, sm: 2, md: 5 }} spacing="md" mb="xl">
           
-          <Box style={{ cursor: 'pointer', flex: 1, minWidth: 0 }} onClick={handleStatCardClick}>
+          <Box style={{ cursor: 'pointer' }} onClick={handleStatCardClick}>
             <StatCard 
               title="Basic Invoice Value" 
               value={summary.basic} 
@@ -647,7 +628,7 @@ const Dashboard2 = () => {
             />
           </Box>
 
-          <Box style={{ cursor: 'pointer', flex: 1, minWidth: 0 }} onClick={handleStatCardClick}>
+          <Box style={{ cursor: 'pointer' }} onClick={handleStatCardClick}>
             <StatCard 
               title="GST Amount" 
               value={summary.gst} 
@@ -656,7 +637,7 @@ const Dashboard2 = () => {
             />
           </Box>
 
-            <Box style={{ cursor: 'pointer', flex: 1, minWidth: 0 }} onClick={handleStatCardClick}>
+            <Box style={{ cursor: 'pointer' }} onClick={handleStatCardClick}>
             <StatCard 
               title="Total Invoice Amount" 
               value={summary.totalAmount} 
@@ -665,7 +646,7 @@ const Dashboard2 = () => {
             />
           </Box>
 
-          <Box style={{ cursor: 'pointer', flex: 1, minWidth: 0 }} onClick={handleStatCardClick}>
+          <Box style={{ cursor: 'pointer' }} onClick={handleStatCardClick}>
             <StatCard 
               title="Total Paid" 
               value={summary.paid} 
@@ -674,15 +655,16 @@ const Dashboard2 = () => {
             />
           </Box>
           <Box
-            style={{ cursor: 'pointer', flex: 1, minWidth: 0 }}
+            style={{ cursor: 'pointer' }}
             onClick={() => {
-              // Build query params for filters
-              const params = [
-                project && project !== 'All Projects' ? `project=${encodeURIComponent(project)}` : '',
-                state && state !== 'All States' ? `state=${encodeURIComponent(state)}` : '',
-                statusFilter && statusFilter[0] !== 'all' ? `status=${encodeURIComponent(statusFilter[0])}` : ''
-              ].filter(Boolean).join('&');
-              const url = params ? `/pending-amount-details?${params}` : '/pending-amount-details';
+              const query = buildFilterQuery({
+                project,
+                state,
+                financialYear,
+                dateRange,
+                status: (statusFilter && statusFilter[0] !== 'all') ? statusFilter[0] : undefined
+              });
+              const url = query ? `/pending-amount-details?${query}` : '/pending-amount-details';
               navigate(url);
             }}
           >
@@ -693,7 +675,7 @@ const Dashboard2 = () => {
               color="red" 
             />
           </Box>
-        </Group>
+        </SimpleGrid>
 
 
         {/* Analytics Grid */}
@@ -702,10 +684,13 @@ const Dashboard2 = () => {
           <Grid.Col span={{ base: 12, md: 3 }}>
             <Card shadow="xs" radius="md" withBorder h="100%" p="sm">
               <Group mb={8} gap={6}>
-                <IconFilter size={15} color="gray" />
-                <Text fw={700} size="xs" tt="uppercase" c="dimmed">Bill Category</Text>
+                <IconReceipt2  
+                  size={15} 
+                  className="text-black dark:text-white" 
+                />
+                <Text fw={700} size="xs" tt="uppercase" className="text-black dark:text-white">Deductions</Text>
               </Group>
-              <Select
+              {/* <Select
                 label={null}
                 size="xs"
                 data={billCategoryOptions.map(opt => ({ value: opt || '', label: opt || 'All' }))}
@@ -715,35 +700,27 @@ const Dashboard2 = () => {
                 placeholder="Bill Category"
                 mb={8}
                 w="100%"
-              />
-              <Divider my={8} label="Deductions" labelPosition="center" />
+              /> */}
+              {/* <Divider my={8} label="Deductions" labelPosition="center" /> */}
               <Box component="table" w="100%" style={{ borderCollapse: 'collapse' }}>
                 <tbody>
                   {deductionFields.map((f, i) => {
-                    let statusParam = '';
-                    if (Array.isArray(statusFilter) && statusFilter.length === 1 && statusFilter[0] !== 'all') {
-                      statusParam = `status=${encodeURIComponent(statusFilter[0])}`;
-                    }
-                    const queryParams = [
-                      `type=${encodeURIComponent(f.label)}`,
-                      project ? `project=${encodeURIComponent(project)}` : '',
-                      state ? `state=${encodeURIComponent(state)}` : '',
-                      billCategory ? `billCategory=${encodeURIComponent(billCategory)}` : '',
-                      financialYear && financialYear !== 'all' ? `financialYear=${encodeURIComponent(financialYear)}` : '',
-                      (dateRange && dateRange[0] && dateRange[1]) ? (() => {
-                        const start = dateRange[0] instanceof Date ? dateRange[0] : new Date(dateRange[0]);
-                        const end = dateRange[1] instanceof Date ? dateRange[1] : new Date(dateRange[1]);
-                        return `dateRange=${encodeURIComponent(start.toISOString())},${encodeURIComponent(end.toISOString())}`;
-                      })() : '',
-                      statusParam
-                    ].filter(Boolean).join('&');
+                    const query = buildFilterQuery({
+                      project,
+                      state,
+                      billCategory,
+                      financialYear,
+                      dateRange,
+                      status: (statusFilter && statusFilter.length === 1 && statusFilter[0] !== 'all') ? statusFilter[0] : undefined
+                    });
+                    const queryParams = `type=${encodeURIComponent(f.label)}&${query}`;
                     return (
                       <tr
                         key={i}
                         style={{ borderBottom: '1px solid #f1f3f5', cursor: 'pointer' }}
                         onClick={() => navigate(`/deductions?${queryParams}`)}
                       >
-                        <td style={{ padding: '4px 0', fontSize: 12, color: '#868e96', textAlign: 'left', fontWeight: 500, textDecoration: 'underline' }}>{f.label}</td>
+                        <td style={{ padding: '4px 0', fontSize: 12, color: '#868e96', textAlign: 'left', fontWeight: 500 }}>{f.label}</td>
                         <td style={{ padding: '4px 0', fontSize: 12, color: '#1971c2', textAlign: 'right', fontWeight: 700 }}>₹{Number(f.value).toLocaleString()}</td>
                       </tr>
                     );
@@ -756,13 +733,30 @@ const Dashboard2 = () => {
           {/* Revenue/Overdue Chart Panel */}
           <Grid.Col span={{ base: 12, md: 6 }}>
             {statusFilter.length === 1 && statusFilter[0] === 'Under process' && overdueByProject ? (
-              <Card shadow="sm" radius="md" withBorder h="100%" p="lg">
+              <Card 
+                shadow="sm" 
+                radius="md" 
+                withBorder 
+                h="100%" 
+                p="lg"
+                style={{ cursor: 'pointer' }}
+                onClick={() => {
+                  const query = buildFilterQuery({
+                    project,
+                    state,
+                    financialYear,
+                    dateRange,
+                    status: (statusFilter && statusFilter[0] !== 'all') ? statusFilter[0] : undefined
+                  });
+                  navigate(`/overdue?${query}`);
+                }}
+              >
                 <Group justify="space-between" align="center" mb="md">
                   <Title order={5} mb={0}>
                     <ThemeIcon variant="light" color="blue" size="lg" radius="md" mr={10}>
                       <IconChartBar size={20} />
                     </ThemeIcon>
-                    Overdue Ageing Analysis {project !== 'All Projects' && `- ${project}`}
+                    OVERDUE AGEING ANALYSIS {project !== 'All Projects' && `- ${project}`}
                   </Title>
                 </Group>
                 <Box mt="auto" mb="auto">
@@ -771,7 +765,7 @@ const Dashboard2 = () => {
               </Card>
             ) : (
               <Card shadow="sm" radius="md" withBorder h="100%" p="lg">
-                <Title order={5} mb="lg">Project Revenue Analysis</Title>
+                <Title order={5} c="black dark:text-white" mb="lg">PROJECT REVENUE ANALYSIS</Title>
                 <Box mt="auto" mb="auto">
                   <BarChart data={projectRevenue} />
                 </Box>
@@ -781,7 +775,13 @@ const Dashboard2 = () => {
 
           {/* Status Pie Chart */}
           <Grid.Col span={{ base: 12, md: 3 }}>
-            <PieChart data={invoiceStatus} projectFilter={project} />
+            <PieChart 
+              data={invoiceStatus} 
+              projectFilter={project} 
+              stateFilter={state}
+              financialYearFilter={financialYear}
+              dateRangeFilter={dateRange}
+            />
           </Grid.Col>
         </Grid>
 
@@ -790,12 +790,20 @@ const Dashboard2 = () => {
           <Group justify="space-between" align="center" mb="md">
             <Title order={5} mb={0}>Latest Invoices</Title>
             <Button
-              component={Link}
-              to="/admin-invoice"
               variant="outline"
               size="xs"
               color="blue"
               radius="md"
+              onClick={() => {
+                const query = buildFilterQuery({
+                  project,
+                  state,
+                  financialYear,
+                  dateRange,
+                  status: (statusFilter && statusFilter[0] !== 'all') ? statusFilter[0] : undefined
+                });
+                navigate(`/admin-invoice?${query}`);
+              }}
             >
               Full Details
             </Button>
@@ -844,7 +852,7 @@ const Dashboard2 = () => {
                         </Link>
                       ) : "-"}
                     </Table.Td>
-                    <Table.Td>{invoice.invoiceDate ? (typeof invoice.invoiceDate === 'string' ? new Date(invoice.invoiceDate).toLocaleDateString() : invoice.invoiceDate.toLocaleDateString()) : "-"}</Table.Td>
+                    <Table.Td>{formatDateToLong(invoice.invoiceDate)}</Table.Td>
                     <Table.Td>₹{basicAmount.toFixed(2)}</Table.Td>
                     <Table.Td>₹{gstAmount.toFixed(2)}</Table.Td>
                     <Table.Td>₹{totalAmount.toFixed(2)}</Table.Td>
@@ -875,7 +883,7 @@ const Dashboard2 = () => {
         </Card>
 
         <Text c="dimmed" size="xs" ta="center" mb="md" mt="lg">
-          &copy; 2025 Annu Projects. All rights reserved.
+          &copy; {new Date().getFullYear()} Annu Projects Ltd. All rights reserved.
         </Text>
 
       </Container>

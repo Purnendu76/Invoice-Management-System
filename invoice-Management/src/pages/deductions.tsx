@@ -1,8 +1,7 @@
 import { useEffect, useState, useMemo } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { useLocation } from "react-router-dom";
+import { Link, useNavigate, useLocation } from "react-router-dom";
 import axios from "axios";
-import { Table, Loader, Title, Text, Paper, Group, TextInput, Select, Button, Badge } from "@mantine/core";
+import { Table, Loader, Title, Text, Group, TextInput, Button, Badge, Pagination, MultiSelect, Checkbox, Select, Stack, LoadingOverlay } from "@mantine/core";
 // Status color mapping (same as dashboard)
 const statusHexColors = {
   Paid: "#20c997",
@@ -12,6 +11,7 @@ const statusHexColors = {
 };
 import Cookies from "js-cookie";
 import { IconSearch, IconArrowLeft } from "@tabler/icons-react";
+import DashboardFilters from "../components/DashboardFilters";
 
 function useQuery() {
   return new URLSearchParams(useLocation().search);
@@ -30,32 +30,79 @@ const deductionFieldMap = {
   "Other Deduction": "otherDeduction",
 };
 
+const billCategoryOptions = ['', 'Service', 'Supply', 'ROW', 'AMC', 'Restoration Service', 'Restoration Supply', 'Restoration Row', 'Spares', 'Training'];
+
 export default function DeductionsPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const query = useQuery();
-  const deductionType = query.get("type") || "TDS";
-  const field = deductionFieldMap[deductionType] || "tds";
-  const [invoices, setInvoices] = useState([]);
+  // Multi-select support: parse 'type' as comma-separated or default to ['TDS']
+  const typeParam = query.get("type");
+  const deductionTypes = useMemo(() => typeParam ? typeParam.split(',').filter(Boolean) : ["TDS"], [typeParam]);
+  
+  const [invoices, setInvoices] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const status = query.get("status") || "all";
-  const [statusFilter, setStatusFilter] = useState(status);
+  const status = query.get("status");
+  const [statusFilter, setStatusFilter] = useState<string[]>(status && status !== 'all' ? [status] : ['all']);
 
   // Read dashboard filters from query params
   const project = query.get("project") || "all";
-  const [projectFilter, setProjectFilter] = useState(project);
+  const [projectFilter, setProjectFilter] = useState(project === 'all' ? 'All Projects' : project);
 
-  const state = query.get("state") || "";
-  const billCategory = query.get("billCategory") || "";
-  const financialYear = query.get("financialYear") || "";
+  const state = query.get("state");
+  const [stateFilter, setStateFilter] = useState(state && state !== 'all' ? state : 'All States');
+
+  const [billCategoryFilter, setBillCategoryFilter] = useState(query.get("billCategory") || "");
+  
+  const financialYear = query.get("financialYear") || "all";
+  const [financialYearFilter, setFinancialYearFilter] = useState(financialYear);
+  
   const dateRangeStr = query.get("dateRange") || ""; // format: start,end (ISO)
 
-  // Parse dateRange if present
-  let dateRange: [Date|null, Date|null] = [null, null];
-  if (dateRangeStr) {
-    const [start, end] = dateRangeStr.split(",");
-    dateRange = [start ? new Date(start) : null, end ? new Date(end) : null];
-  }
+  const initialDateRange: [Date | null, Date | null] = useMemo(() => {
+    if (dateRangeStr) {
+      const parts = dateRangeStr.split(",");
+      if (parts.length === 2) {
+        const start = new Date(parts[0]);
+        const end = new Date(parts[1]);
+        if (!isNaN(start.getTime()) && !isNaN(end.getTime())) {
+          return [start, end];
+        }
+      }
+    }
+    return [null, null];
+  }, [dateRangeStr]);
+
+  const [dateRange, setDateRange] = useState<[Date | null, Date | null]>(initialDateRange);
+
+  // Status List (consistent with other pages)
+  const statusOptionsList = [
+      { value: 'all', label: 'Status' },
+      { value: 'Paid', label: 'Paid' },
+      { value: 'Under process', label: 'Under process' },
+      { value: 'Credit Note Issued', label: 'Credit Note Issued' },
+      { value: 'Cancelled', label: 'Cancelled' },
+  ];
+
+  const handleClearFilters = () => {
+      setProjectFilter('All Projects');
+      setStateFilter('All States');
+      setFinancialYearFilter('all');
+      setStatusFilter(['all']);
+      setBillCategoryFilter('');
+      setDateRange([null, null]);
+  };
+
+  const isFilterActive = useMemo(() => {
+      return (
+          projectFilter !== 'All Projects' ||
+          stateFilter !== 'All States' ||
+          financialYearFilter !== 'all' ||
+          (statusFilter.length > 0 && statusFilter[0] !== 'all') ||
+          (dateRange[0] !== null)
+      );
+  }, [projectFilter, stateFilter, financialYearFilter, statusFilter, dateRange]);
 
   // Financial year options (should match dashboard)
   function getFinancialYearOptions(currentYear = 2025, count = 5) {
@@ -92,7 +139,15 @@ export default function DeductionsPage() {
       }
     };
     fetchInvoices();
-  }, [deductionType]);
+    fetchInvoices();
+  }, []); // Fetch once, filtering is client-side heavily or if api supports filtering, but here logic seems client side filtering on 'invoices' state which is all invoices? 
+  // checking original code: fetchInvoices called on [deductionType] change.
+  // if 'deductionType' was just for filtering client side, we can just run once.
+  // But wait, the original code had `useEffect(..., [deductionType])`. If API doesn't filter by type, then `[]` is fine.
+  // The fetch calls `/api/v1/invoices` which usually returns all.
+  // So I'll just change dependency to [] or keep it if it was triggering refreshes.
+  // Let's use `[deductionTypes.join(',')]` to be safe if user expects refresh, though likely not needed if all data is fetched.
+  // Actually, let's just make it [] as we filter client side.
 
   // Project options (add 'All Projects' at the top)
   const projectOptions = useMemo(() => {
@@ -136,38 +191,29 @@ export default function DeductionsPage() {
     ];
   }, [invoices]);
 
-  // Status options
-  const statusOptions = [
-    { value: 'all', label: 'All' },
-    { value: 'Paid', label: 'Paid' },
-    { value: 'Under process', label: 'Under process' },
-    { value: 'Credit Note Issued', label: 'Credit Note Issued' },
-    { value: 'Cancelled', label: 'Cancelled' },
-  ];
-
-  // State filter state
-  const [stateFilter, setStateFilter] = useState(() => {
-    if (state && state !== 'all' && state !== 'All States') return state;
-    return 'all';
-  });
 
   // Apply dashboard filters to invoices
   const filtered = useMemo(() => {
     return invoices.filter((inv) => {
-      if (Number(inv[field] || 0) <= 0) return false;
+      // 0. Filter by Deduction Types (Any selected type > 0)
+      const hasDeduction = deductionTypes.some(type => {
+         const f = deductionFieldMap[type as keyof typeof deductionFieldMap];
+         return f && Number(inv[f] || 0) > 0;
+      });
+      if (!hasDeduction) return false;
       // Project filter (from filter UI)
       if (projectFilter && projectFilter !== 'all' && projectFilter !== 'All Projects' && inv.project !== projectFilter) return false;
       // Status filter (from filter UI)
-      if (statusFilter !== 'all' && String(inv.status || '').trim() !== statusFilter) return false;
+      if (statusFilter && statusFilter.length > 0 && statusFilter[0] !== 'all') {
+         if (!statusFilter.includes(String(inv.status || '').trim())) return false;
+      }
       // State filter (from filter UI)
       if (stateFilter && stateFilter !== 'all' && stateFilter !== 'All States' && inv.state !== stateFilter) return false;
-      // Dashboard filters
-      if (project && project !== 'All Projects' && project !== 'all' && inv.project !== project) return false;
-      if (state && state !== 'All States' && state !== 'all' && inv.state !== state) return false;
-      if (billCategory && billCategory !== 'all' && inv.mybillCategory !== billCategory) return false;
+      // Bill Category (from filter UI)
+      if (billCategoryFilter && inv.mybillCategory !== billCategoryFilter) return false;
       // Financial year filter
-      if (financialYear && financialYear !== 'all') {
-        const fy = financialYearOptions.find(opt => opt.value === financialYear);
+      if (financialYearFilter && financialYearFilter !== 'all') {
+        const fy = financialYearOptions.find(opt => opt.value === financialYearFilter);
         if (fy && fy.range) {
           const range = fy.range as Date[];
           const invDate = inv.invoiceDate ? new Date(inv.invoiceDate).getTime() : null;
@@ -189,15 +235,57 @@ export default function DeductionsPage() {
       if (search && !String(inv.invoiceNumber || '').toLowerCase().includes(search.toLowerCase())) return false;
       return true;
     });
-  }, [invoices, field, project, state, billCategory, financialYear, dateRange, projectFilter, statusFilter, stateFilter, search]);
+  }, [invoices, deductionTypes, projectFilter, stateFilter, billCategoryFilter, financialYearFilter, dateRange, statusFilter, search, financialYearOptions]);
+
+  // --- Pagination ---
+  const [activePage, setPage] = useState(1);
+  const itemsPerPage = 30;
+
+  useEffect(() => {
+    setPage(1);
+  }, [projectFilter, stateFilter, financialYearFilter, statusFilter, dateRange, search, billCategoryFilter]);
+
+  const totalPages = Math.ceil(filtered.length / itemsPerPage);
+  const paginatedInvoices = filtered.slice((activePage - 1) * itemsPerPage, activePage * itemsPerPage);
+
+  const handleDeductionTypeChange = (val: string[]) => {
+    const params = new URLSearchParams(location.search);
+    if (val.length > 0) {
+        params.set("type", val.join(','));
+    } else {
+        params.delete("type");
+    }
+    navigate(`${location.pathname}?${params.toString()}`);
+  };
+
+
+  const renderMultiSelectOption = ({ option, checked }: { option: any; checked?: boolean }) => (
+    <Group flex="1" gap="xs">
+      <Checkbox checked={checked} readOnly tabIndex={-1} style={{ pointerEvents: 'none' }} size="sm" />
+      <Text size="sm">{option.label}</Text>
+    </Group>
+  );
 
   return (
-    <Paper p="md" shadow="xs" radius="md">
+    <Stack>
+      <LoadingOverlay visible={loading} />
+      {/* Header Section */}
       <Group justify="space-between" align="flex-start" mb="md">
-        <Title order={3}>{deductionType} Deductions</Title>
-        
+        <Stack gap="xs">
+          <Group gap="xs">
+           <Stack gap="xs">
+              <Title order={2}>Deductions</Title>
+              <Text size="sm" c="dimmed" fw={500}>
+                  Number of invoices available : {filtered.length}
+              </Text>
+            </Stack>
+          </Group>
+          <Text c="dimmed" size="sm">
+            View and track deductions across invoices. Use filters to analyze specific deduction types.
+          </Text>
+        </Stack>
         <Button
-          variant="subtle"
+          variant="light"
           color="gray"
           leftSection={<IconArrowLeft size={18} />}
           onClick={() => navigate('/dashboard-2')}
@@ -214,38 +302,59 @@ export default function DeductionsPage() {
           onChange={(e) => setSearch(e.currentTarget.value)}
           style={{ width: "200px" }}
         />
-        <Select
-          placeholder="Project"
-          value={projectFilter}
-          onChange={v => setProjectFilter(v || "all")}
-          data={projectOptions}
-          style={{ width: 180 }}
-          clearable={false}
-          searchable
+        <MultiSelect 
+            data={Object.keys(deductionFieldMap).map(key => ({ value: key, label: key }))}
+            value={deductionTypes}
+            onChange={handleDeductionTypeChange}
+            searchable
+            clearable
+            placeholder={deductionTypes.length > 0 ? "" : "Select deductions"}
+            w={250}
+            renderOption={renderMultiSelectOption}
+            hidePickedOptions={false}
+            styles={{ pill: { display: 'none' }, input: { paddingLeft: deductionTypes.length > 0 ? 100 : 10 } }}
+            leftSection={deductionTypes.length > 0 ? (
+                <Badge variant="transparent" color="gray" size="sm" pl={0}>
+                   {deductionTypes.length} Selected
+                </Badge>
+            ) : null}
+            leftSectionWidth={deductionTypes.length > 0 ? 100 : 0}
+            leftSectionPointerEvents="none"
         />
         <Select
-          placeholder="State"
-          value={stateFilter}
-          onChange={v => setStateFilter(v || "all")}
-          data={stateOptions}
-          style={{ width: 180 }}
-          clearable={false}
-          searchable
+            data={billCategoryOptions.map(opt => ({ value: opt, label: opt || 'All Categories' }))}
+            value={billCategoryFilter}
+            onChange={(val) => setBillCategoryFilter(val || '')}
+            placeholder="Bill Category"
+            w={150}
+            clearable
         />
-        <Select
-          placeholder="Status"
-          value={statusFilter}
-          onChange={v => setStatusFilter(v || "all")}
-          data={statusOptions}
-          style={{ width: 180 }}
-          clearable={false}
+        <DashboardFilters
+          project={projectFilter}
+          setProject={setProjectFilter}
+          projectOptions={projectOptions.map(p => p.label)}
+          state={stateFilter}
+          setState={setStateFilter}
+          stateOptions={stateOptions.map(s => s.label)}
+          financialYear={financialYearFilter}
+          setFinancialYear={setFinancialYearFilter}
+          financialYearOptions={financialYearOptions}
+          statusFilter={statusFilter}
+          setStatusFilter={setStatusFilter}
+          statusOptionsList={statusOptionsList}
+          dateRange={dateRange}
+          setDateRange={setDateRange}
+          isFilterActive={isFilterActive}
+          onClearFilters={handleClearFilters}
+          noWrap
         />
       </Group>
       {loading ? (
         <Loader />
       ) : filtered.length === 0 ? (
-        <Text>No invoices found with {deductionType} deduction.</Text>
+        <Text>No invoices found with selected deductions.</Text>
       ) : (
+        <>
         <Table striped highlightOnHover withTableBorder>
           <Table.Thead>
             <Table.Tr>
@@ -253,12 +362,14 @@ export default function DeductionsPage() {
               <Table.Th>Project</Table.Th>
               <Table.Th>State</Table.Th>
               <Table.Th>Invoice Date</Table.Th>
-              <Table.Th>{deductionType} Amount (₹)</Table.Th>
+              {deductionTypes.map(type => (
+                 <Table.Th key={type}>{type} (₹)</Table.Th>
+              ))}
               <Table.Th>Status</Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {filtered.map(inv => (
+            {paginatedInvoices.map(inv => (
               <Table.Tr key={inv.id}>
                 <Table.Td>
                     {inv.invoiceNumber ? 
@@ -281,13 +392,20 @@ export default function DeductionsPage() {
                   const day = d.getDate();
                   const month = d.toLocaleString('en-US', { month: 'long' });
                   const year = d.getFullYear();
-                  return `${day}${month}${year}`;
+                  return `${day} ${month} ${year}`;
                 })() : "-"}</Table.Td>
-                <Table.Td>₹{Number(inv[field] || 0).toFixed(2)}</Table.Td>
+                
+                {deductionTypes.map(type => {
+                    const f = deductionFieldMap[type as keyof typeof deductionFieldMap];
+                    return (
+                        <Table.Td key={type}>₹{Number(inv[f] || 0).toFixed(2)}</Table.Td>
+                    );
+                })}
+                
                 <Table.Td>
                   <Badge
                     color={
-                      statusHexColors[inv.status] || "gray"
+                      (statusHexColors as any)[inv.status] || "gray"
                     }
                   >
                     {inv.status || "-"}
@@ -297,7 +415,11 @@ export default function DeductionsPage() {
             ))}
           </Table.Tbody>
         </Table>
+            <Group justify="center" mt="md" pb="md">
+          <Pagination total={totalPages} value={activePage} onChange={setPage} />
+        </Group>
+      </>
       )}
-    </Paper>
+    </Stack>
   );
 }

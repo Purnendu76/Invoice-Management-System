@@ -25,6 +25,27 @@ const router = Router();
 router.put("/:id", multiUpload, async (req, res) => {
   try {
     let invoiceData = buildInvoicePayload(req);
+
+    // --- Date Validation ---
+    if (invoiceData.invoiceDate) {
+      const iDate = new Date(invoiceData.invoiceDate).getTime();
+      
+      if (invoiceData.submissionDate) {
+        const sDate = new Date(invoiceData.submissionDate).getTime();
+        if (sDate < iDate) {
+          return res.status(400).json({ error: "Submission Date cannot be earlier than Invoice Date" });
+        }
+      }
+
+      if (invoiceData.paymentDate) {
+        const pDate = new Date(invoiceData.paymentDate).getTime();
+        if (pDate <= iDate) {
+          return res.status(400).json({ error: "Payment Date must be strictly greater than Invoice Date" });
+        }
+      }
+    }
+    // -----------------------
+
     // invoiceData = calculateInvoiceTotals(invoiceData);
     delete invoiceData.id;
     // Save file paths if uploaded
@@ -75,6 +96,26 @@ router.post("/", authMiddleware, multiUpload, async (req, res) => {
   try {
     let invoiceData = buildInvoicePayload(req);
     console.log("invoice data: ",invoiceData);
+    
+    // --- Date Validation ---
+    if (invoiceData.invoiceDate) {
+      const iDate = new Date(invoiceData.invoiceDate).getTime();
+      
+      if (invoiceData.submissionDate) {
+        const sDate = new Date(invoiceData.submissionDate).getTime();
+        if (sDate < iDate) {
+          return res.status(400).json({ error: "Submission Date cannot be earlier than Invoice Date" });
+        }
+      }
+
+      if (invoiceData.paymentDate) {
+        const pDate = new Date(invoiceData.paymentDate).getTime();
+        if (pDate <= iDate) {
+          return res.status(400).json({ error: "Payment Date must be strictly greater than Invoice Date" });
+        }
+      }
+    }
+    // -----------------------
     
     // invoiceData = calculateInvoiceTotals(invoiceData);
     // console.log("calculated invoice data: ",invoiceData);
