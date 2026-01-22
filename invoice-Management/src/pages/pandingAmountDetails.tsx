@@ -11,7 +11,9 @@ import {
   Stack,
   ScrollArea,
 } from "@mantine/core";
-import { IconArrowLeft } from "@tabler/icons-react";
+import { IconArrowLeft, IconDownload } from "@tabler/icons-react";
+import * as XLSX from "xlsx";
+import { notifySuccess } from '../lib/utils/notify';
 import axios from "axios";
 import Cookies from "js-cookie";
 import { notifyError } from "../lib/utils/notify";
@@ -261,6 +263,35 @@ export default function PandingAmountDetails() {
     setSearchParams(params);
   }, [project, state, statusFilter, financialYear, dateRange, billCategory, setSearchParams]);
 
+  // Handle Export
+  const handleExport = () => {
+    try {
+      const exportData = (filteredInvoices || []).map((inv) => ({
+        "Invoice Number": inv.invoiceNumber ?? "",
+        "Invoice Date": inv.invoiceDate ? formatDateToLong(inv.invoiceDate) : "",
+        "Project": Array.isArray(inv.project) ? inv.project.join(", ") : inv.project ?? "",
+        "State": inv.state ?? "",
+        "Invoice Basic Amount": inv.basicAmount ?? inv.invoiceBasicAmount ?? 0,
+        "GST Amount": inv.gstAmount ?? inv.invoiceGstAmount ?? 0,
+        "Total Amount": inv.totalAmount ?? 0,
+        "Net Payable": inv.netPayable ?? 0,
+        "Amount Paid By Client": inv.amountPaidByClient ?? 0,
+        "Balance": (Number(inv.balance ?? inv.netPayable ?? 0) - Number(inv.amountPaidByClient ?? 0)),
+        "Status": inv.status ?? "",
+      }));
+
+      const ws = XLSX.utils.json_to_sheet(exportData);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Pending Invoices");
+      const filename = `pending_invoices_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      XLSX.writeFile(wb, filename);
+      notifySuccess(`Exported ${exportData.length} invoice(s)`);
+    } catch (error) {
+      console.error("Export failed", error);
+      notifyError("Failed to export invoices");
+    }
+  };
+
   return (
     <Stack>
       <LoadingOverlay visible={loading} />
@@ -271,9 +302,7 @@ export default function PandingAmountDetails() {
            <Stack gap="xs">
   <Title order={2}>Pending Amount Details</Title>
 
-  <Text size="sm" c="dimmed" fw={500}>
-    Total number of invoices available : {filteredInvoices.length}
-  </Text>
+
 
   {/* {project && project !== 'All Projects' && (
     <Badge color="blue" size="lg" variant="filled">
@@ -285,6 +314,9 @@ export default function PandingAmountDetails() {
           <Text c="dimmed" size="sm">
             View all invoices with a pending balance. Use the filters to refine the results.
           </Text>
+            <Text size="sm" c="dimmed" fw={500}>
+              Number of invoices available : {filteredInvoices.length}
+  </Text>
         </Stack>
         <Button
           variant="light"
@@ -328,6 +360,9 @@ export default function PandingAmountDetails() {
             setBillCategory={setBillCategory}
             billCategoryOptions={billCategoryOptions}
         />
+        <Button variant="outline" onClick={handleExport} leftSection={<IconDownload size={14} />}>
+            Export
+        </Button>
       </Group>
       {filteredInvoices.length > 0 ? (
         <ScrollArea h={500}>

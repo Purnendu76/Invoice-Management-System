@@ -15,10 +15,11 @@ import {
   ScrollArea,
   Pagination, // Add Pagination
 } from "@mantine/core";
-import { IconArrowLeft, IconSearch } from "@tabler/icons-react";
+import { IconArrowLeft, IconSearch, IconDownload } from "@tabler/icons-react";
 import axios from "axios";
 import Cookies from "js-cookie";
-import { notifyError } from "../lib/utils/notify";
+import { notifyError, notifySuccess } from "../lib/utils/notify";
+import * as XLSX from "xlsx";
 import DashboardFilters from "../components/DashboardFilters"; // Import DashboardFilters
 import type { Invoice } from "@/interface/Invoice"; // Import Invoice type
 
@@ -241,6 +242,57 @@ export default function Overdue() {
     });
   }, [invoices, project, state, statusFilter, financialYear, dateRange, search, financialYearOptions, dateType, billCategory]);
 
+
+  const handleExport = () => {
+    try {
+      const exportData = (filteredInvoices || []).map((inv: any) => ({
+        "Project": Array.isArray(inv.project) ? inv.project.join(", ") : inv.project ?? "",
+        "Mode of Project": inv.modeOfProject ?? "",
+        "State": inv.state ?? "",
+        "MyBill Category": inv.mybillCategory ?? "",
+        "Milestone": inv.milestone ?? "",
+        "Invoice Number": inv.invoiceNumber ?? "",
+        "Invoice Date": inv.invoiceDate ? formatDateToLong(inv.invoiceDate) : "",
+        "Submission Date": inv.submissionDate ? formatDateToLong(inv.submissionDate) : "",
+        "Invoice Basic Amount": inv.invoiceBasicAmount ?? 0,
+        "GST Percentage": inv.gstPercentage ?? "",
+        "Invoice GST Amount": inv.invoiceGstAmount ?? 0,
+        "Total Amount": inv.totalAmount ?? 0,
+        "Passed Amount By Client": inv.passedAmountByClient ?? 0,
+        "Retention": inv.retention ?? 0,
+        "GST Withheld": inv.gstWithheld ?? 0,
+        "TDS": inv.tds ?? 0,
+        "GST TDS": inv.gstTds ?? 0,
+        "BOCW": inv.bocw ?? 0,
+        "Low Depth Deduction": inv.lowDepthDeduction ?? 0,
+        "LD": inv.ld ?? 0,
+        "SLA Penalty": inv.slaPenalty ?? 0,
+        "Penalty": inv.penalty ?? 0,
+        "Other Deduction": inv.otherDeduction ?? 0,
+        "Total Deduction": inv.totalDeduction ?? 0,
+        "Net Payable": inv.netPayable ?? 0,
+        "Status": inv.status ?? "",
+        "Amount Paid By Client": inv.amountPaidByClient ?? 0,
+        "Payment Date": inv.paymentDate ? formatDateToLong(inv.paymentDate) : "",
+        "Balance": inv.balance ?? 0,
+        "Remarks": inv.remarks ?? "",
+        "Invoice Copy Path": inv.invoice_copy_path ?? "",
+        "Proof Of Submission Path": inv.proof_of_submission_path ?? "",
+        "Supporting Docs Path": inv.supporting_docs_path ?? "",
+      }));
+
+      const ws = XLSX.utils.json_to_sheet(exportData);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Invoices");
+      const filename = `overdue_invoices_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      XLSX.writeFile(wb, filename);
+      notifySuccess(`Exported ${exportData.length} invoice(s)`);
+    } catch (error) {
+      console.error("Export failed", error);
+      notifyError("Failed to export invoices");
+    }
+  };
+
   const paginatedInvoices = useMemo(() => {
     const start = (currentPage - 1) * itemsPerPage;
     return filteredInvoices.slice(start, start + itemsPerPage);
@@ -259,9 +311,6 @@ export default function Overdue() {
            <Stack gap="xs">
   <Title order={2}>Overdue Invoices</Title>
   
-  <Text size="sm" c="dimmed" fw={500}>
-    Number of invoices available : {filteredInvoices.length}
-  </Text>
 
   {/* {(project !== 'All Projects' && project !== 'all') && (
     <Badge color="blue" size="lg" variant="filled">
@@ -273,6 +322,10 @@ export default function Overdue() {
           <Text c="dimmed" size="sm">
             View and track invoices. Use filters to narrow down to overdue/under process.
           </Text>
+            <Text size="sm" c="dimmed" fw={500}>
+    Number of invoices available : {filteredInvoices.length}
+  </Text>
+
         </Stack>
         <Button
           variant="light"
@@ -315,6 +368,9 @@ export default function Overdue() {
               setBillCategory={setBillCategory}
               billCategoryOptions={billCategoryOptions}
             />
+            <Button variant="outline" onClick={handleExport} leftSection={<IconDownload size={14} />}>
+                Export
+            </Button>
       </Group>
       {filteredInvoices.length > 0 ? (
         <>

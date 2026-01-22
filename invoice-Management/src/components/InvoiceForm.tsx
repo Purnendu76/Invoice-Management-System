@@ -23,7 +23,7 @@ import { notifySuccess, notifyError, notifyWarning } from "../lib/utils/notify";
 import { usePrefillInvoiceForm } from "../hooks/usePrefillInvoiceForm";
 import type { Invoice } from "@/interface/Invoice";
 import Cookies from "js-cookie";
-import { IconUpload } from "@tabler/icons-react";
+import { IconUpload, IconCalendar } from "@tabler/icons-react";
 
 type InvoiceFormProps = {
   onSubmit?: (data: { client: string; amount: number }) => void;
@@ -285,8 +285,20 @@ export default function InvoiceForm({
       return;
     }
 
+
+    // Payment Date is required if status is Paid
+    if (isPaid && !paymentDate) {
+      notifyWarning("Payment Date is required when status is Paid ❌");
+      return;
+    }
+    // Submission Date is required if status is Paid
+    if (isPaid && !submissionDate) {
+      notifyWarning("Submission Date is required when status is Paid ❌");
+      return;
+    }
+
     if (paymentDate && submissionDate && paymentDate < submissionDate) {
-      notifyError("Payment date must be later than Submission Date ❌");
+      notifyError("Payment date must be greater than Submission Date ❌");
       return;
     }
 
@@ -412,7 +424,9 @@ export default function InvoiceForm({
     !status ||
     isPaidAndBalanceNotZero ||
     !invoiceCopy ||
-    !proofOfSubmission;
+    !proofOfSubmission ||
+    (isPaid && !paymentDate) ||
+    (isPaid && !submissionDate);
 
   return (
     <Box pos="relative">
@@ -492,6 +506,7 @@ export default function InvoiceForm({
                     required
                   />
                   <DatePickerInput
+                    rightSection={<IconCalendar size={18} />}
                     label="Invoice Date"
                     value={invoiceDate}
                     onChange={(newDate) => {
@@ -507,12 +522,6 @@ export default function InvoiceForm({
                          if (submissionDate && submissionDate.getTime() < dTime) {
                             setSubmissionDate(null);
                          }
-                         
-                         // Payment Date must be STICTLY GREATER than Invoice Date ( > dTime )
-                         // So if paymentDate <= Invoice Date, reset it.
-                         if (paymentDate && paymentDate.getTime() <= dTime) {
-                            setPaymentDate(null);
-                         }
                       } else {
                          setSubmissionDate(null);
                          setPaymentDate(null);
@@ -525,14 +534,24 @@ export default function InvoiceForm({
 
                 <Group grow>
                   <DatePickerInput
+                    rightSection={<IconCalendar size={18} />}
                     label="Submission Date"
                     value={submissionDate}
-                    onChange={(v) => setSubmissionDate(v ? new Date(v) : null)}
-                    // 1. Restriction: minDate is Invoice Date
-                    minDate={invoiceDate || undefined} 
+                    onChange={(newDate) => {
+                      const d = newDate ? new Date(newDate) : null;
+                      setSubmissionDate(d);
+                      if (d) {
+                        if (paymentDate && paymentDate.getTime() < d.getTime()) {
+                          setPaymentDate(null);
+                        }
+                      } else {
+                        setPaymentDate(null);
+                      }
+                    }}
+                    minDate={invoiceDate || undefined}
                     maxDate={new Date()}
-                    // 3. Dependency: Disabled until Invoice Date is selected
-                    disabled={!invoiceDate} 
+                    disabled={!invoiceDate}
+                    required={isPaid}
                   />
                   <NumberInput
                     label="Basic Amount"
@@ -862,20 +881,14 @@ export default function InvoiceForm({
                       }
                     />
                     <DatePickerInput
+                      rightSection={<IconCalendar size={18} />}
                       label="Payment Date"
                       value={paymentDate}
                       onChange={(v) => setPaymentDate(v ? new Date(v) : null)}
-                      // 1. Restriction: minDate is Invoice Date + 1 Day
-                      minDate={(() => {
-                        if (!invoiceDate) return undefined;
-                        const d = new Date(invoiceDate);
-                        d.setDate(d.getDate() + 1);
-                        return d;
-                      })()}
+                      minDate={submissionDate || undefined}
                       maxDate={new Date()}
-                      // 3. Dependency: Disabled until Invoice Date is selected
-                      disabled={!invoiceDate}
-                      required
+                      disabled={!submissionDate}
+                      required={isPaid}
                     />
                   </Group>
                   <NumberInput

@@ -15,10 +15,11 @@ import {
   Box,
   Pagination,
 } from "@mantine/core";
-import { IconArrowLeft } from "@tabler/icons-react";
+import { IconArrowLeft, IconDownload } from "@tabler/icons-react";
 import axios from "axios";
 import Cookies from "js-cookie";
-import { notifyError } from "../lib/utils/notify";
+import { notifyError, notifySuccess } from "../lib/utils/notify";
+import * as XLSX from "xlsx";
 import DashboardFilters from "../components/DashboardFilters";
 
 function getFinancialYearOptions(currentYear = 2025, count = 5) {
@@ -220,6 +221,56 @@ export default function SelectedStatus() {
       .sort((a, b) => b.invoiceDate && a.invoiceDate ? new Date(b.invoiceDate).getTime() - new Date(a.invoiceDate).getTime() : 0);
   }, [invoices, project, state, financialYear, statusFilter, dateRange, billCategory]);
 
+  const handleExport = () => {
+    try {
+      const exportData = (filteredInvoices || []).map((inv: any) => ({
+        "Project": Array.isArray(inv.project) ? inv.project.join(", ") : inv.project ?? "",
+        "Mode of Project": inv.modeOfProject ?? "",
+        "State": inv.state ?? "",
+        "MyBill Category": inv.mybillCategory ?? "",
+        "Milestone": inv.milestone ?? "",
+        "Invoice Number": inv.invoiceNumber ?? "",
+        "Invoice Date": inv.invoiceDate ? formatDateToLong(inv.invoiceDate) : "",
+        "Submission Date": inv.submissionDate ? formatDateToLong(inv.submissionDate) : "",
+        "Invoice Basic Amount": inv.invoiceBasicAmount ?? 0,
+        "GST Percentage": inv.gstPercentage ?? "",
+        "Invoice GST Amount": inv.invoiceGstAmount ?? 0,
+        "Total Amount": inv.totalAmount ?? 0,
+        "Passed Amount By Client": inv.passedAmountByClient ?? 0,
+        "Retention": inv.retention ?? 0,
+        "GST Withheld": inv.gstWithheld ?? 0,
+        "TDS": inv.tds ?? 0,
+        "GST TDS": inv.gstTds ?? 0,
+        "BOCW": inv.bocw ?? 0,
+        "Low Depth Deduction": inv.lowDepthDeduction ?? 0,
+        "LD": inv.ld ?? 0,
+        "SLA Penalty": inv.slaPenalty ?? 0,
+        "Penalty": inv.penalty ?? 0,
+        "Other Deduction": inv.otherDeduction ?? 0,
+        "Total Deduction": inv.totalDeduction ?? 0,
+        "Net Payable": inv.netPayable ?? 0,
+        "Status": inv.status ?? "",
+        "Amount Paid By Client": inv.amountPaidByClient ?? 0,
+        "Payment Date": inv.paymentDate ? formatDateToLong(inv.paymentDate) : "",
+        "Balance": inv.balance ?? 0,
+        "Remarks": inv.remarks ?? "",
+        "Invoice Copy Path": inv.invoice_copy_path ?? "",
+        "Proof Of Submission Path": inv.proof_of_submission_path ?? "",
+        "Supporting Docs Path": inv.supporting_docs_path ?? "",
+      }));
+
+      const ws = XLSX.utils.json_to_sheet(exportData);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Invoices");
+      const filename = `selected_status_invoices_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      XLSX.writeFile(wb, filename);
+      notifySuccess(`Exported ${exportData.length} invoice(s)`);
+    } catch (error) {
+      console.error("Export failed", error);
+      notifyError("Failed to export invoices");
+    }
+  };
+
   // Update URL query params on filter change
   useEffect(() => {
     const params = new URLSearchParams();
@@ -271,6 +322,9 @@ export default function SelectedStatus() {
             <Title order={2}>
               {project !== 'All Projects' ? `${project} - ` : ""}
               {(statusFilter.length === 1 && statusFilter[0] !== 'all') ? `${statusFilter[0]} ` : "All"} Invoices
+                 {/* <Text c="dimmed" size="sm">
+            manage all invoices with a pending balance. Use the filters to refine the results.
+          </Text> */}
             </Title>
             <Text size="sm" c="dimmed" fw={500}>Number of invoices available : {summary.count}</Text>
           </Stack>
@@ -314,6 +368,9 @@ export default function SelectedStatus() {
               setBillCategory={setBillCategory}
               billCategoryOptions={billCategoryOptions}
             />
+            <Button variant="outline" onClick={handleExport} leftSection={<IconDownload size={14} />}>
+                Export
+            </Button>
           </Group>
 
 

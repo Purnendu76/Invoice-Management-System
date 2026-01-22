@@ -10,8 +10,21 @@ const statusHexColors = {
   "Credit Note Issued": "#FFBF00",
 };
 import Cookies from "js-cookie";
-import { IconSearch, IconArrowLeft } from "@tabler/icons-react";
+import { IconSearch, IconArrowLeft, IconDownload } from "@tabler/icons-react";
 import DashboardFilters from "../components/DashboardFilters";
+import * as XLSX from "xlsx";
+import { notifySuccess, notifyError } from "../lib/utils/notify";
+
+// Utility function to format date as '12 April 2025'
+function formatDateToLong(dateInput: string | null | undefined | Date): string {
+  if (!dateInput) return "-";
+  const date = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
+  if (isNaN(date.getTime())) return "-";
+  const day = date.getDate();
+  const month = date.toLocaleString("en-US", { month: "long" });
+  const year = date.getFullYear();
+  return `${day} ${month} ${year}`;
+}
 
 function useQuery() {
   return new URLSearchParams(useLocation().search);
@@ -140,16 +153,9 @@ export default function DeductionsPage() {
     };
     fetchInvoices();
     fetchInvoices();
-  }, []); // Fetch once, filtering is client-side heavily or if api supports filtering, but here logic seems client side filtering on 'invoices' state which is all invoices? 
-  // checking original code: fetchInvoices called on [deductionType] change.
-  // if 'deductionType' was just for filtering client side, we can just run once.
-  // But wait, the original code had `useEffect(..., [deductionType])`. If API doesn't filter by type, then `[]` is fine.
-  // The fetch calls `/api/v1/invoices` which usually returns all.
-  // So I'll just change dependency to [] or keep it if it was triggering refreshes.
-  // Let's use `[deductionTypes.join(',')]` to be safe if user expects refresh, though likely not needed if all data is fetched.
-  // Actually, let's just make it [] as we filter client side.
+  }, []);
 
-  // Project options (add 'All Projects' at the top)
+  // Project options
   const projectOptions = useMemo(() => {
     const projects = Array.from(
       new Set(
@@ -170,7 +176,7 @@ export default function DeductionsPage() {
     ];
   }, [invoices]);
 
-  // State options (add 'All States' at the top)
+  // State options
   const stateOptions = useMemo(() => {
     const states = Array.from(
       new Set(
@@ -237,6 +243,56 @@ export default function DeductionsPage() {
     });
   }, [invoices, deductionTypes, projectFilter, stateFilter, billCategoryFilter, financialYearFilter, dateRange, statusFilter, search, financialYearOptions]);
 
+  const handleExport = () => {
+    try {
+      const exportData = (filtered || []).map((inv) => ({
+        "Project": Array.isArray(inv.project) ? inv.project.join(", ") : inv.project ?? "",
+        "Mode of Project": inv.modeOfProject ?? "",
+        "State": inv.state ?? "",
+        "MyBill Category": inv.mybillCategory ?? "",
+        "Milestone": inv.milestone ?? "",
+        "Invoice Number": inv.invoiceNumber ?? "",
+        "Invoice Date": inv.invoiceDate ? formatDateToLong(inv.invoiceDate) : "",
+        "Submission Date": inv.submissionDate ? formatDateToLong(inv.submissionDate) : "",
+        "Invoice Basic Amount": inv.invoiceBasicAmount ?? 0,
+        "GST Percentage": inv.gstPercentage ?? "",
+        "Invoice GST Amount": inv.invoiceGstAmount ?? 0,
+        "Total Amount": inv.totalAmount ?? 0,
+        "Passed Amount By Client": inv.passedAmountByClient ?? 0,
+        "Retention": inv.retention ?? 0,
+        "GST Withheld": inv.gstWithheld ?? 0,
+        "TDS": inv.tds ?? 0,
+        "GST TDS": inv.gstTds ?? 0,
+        "BOCW": inv.bocw ?? 0,
+        "Low Depth Deduction": inv.lowDepthDeduction ?? 0,
+        "LD": inv.ld ?? 0,
+        "SLA Penalty": inv.slaPenalty ?? 0,
+        "Penalty": inv.penalty ?? 0,
+        "Other Deduction": inv.otherDeduction ?? 0,
+        "Total Deduction": inv.totalDeduction ?? 0,
+        "Net Payable": inv.netPayable ?? 0,
+        "Status": inv.status ?? "",
+        "Amount Paid By Client": inv.amountPaidByClient ?? 0,
+        "Payment Date": inv.paymentDate ? formatDateToLong(inv.paymentDate) : "",
+        "Balance": inv.balance ?? 0,
+        "Remarks": inv.remarks ?? "",
+        "Invoice Copy Path": inv.invoice_copy_path ?? "",
+        "Proof Of Submission Path": inv.proof_of_submission_path ?? "",
+        "Supporting Docs Path": inv.supporting_docs_path ?? "",
+      }));
+
+      const ws = XLSX.utils.json_to_sheet(exportData);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Invoices");
+      const filename = `deductions_invoices_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      XLSX.writeFile(wb, filename);
+      notifySuccess(`Exported ${exportData.length} invoice(s)`);
+    } catch (error) {
+      console.error("Export failed", error);
+      notifyError("Failed to export invoices");
+    }
+  };
+
   // --- Pagination ---
   const [activePage, setPage] = useState(1);
   const itemsPerPage = 30;
@@ -275,14 +331,15 @@ export default function DeductionsPage() {
           <Group gap="xs">
            <Stack gap="xs">
               <Title order={2}>Deductions</Title>
-              <Text size="sm" c="dimmed" fw={500}>
-                  Number of invoices available : {filtered.length}
-              </Text>
+              
             </Stack>
           </Group>
           <Text c="dimmed" size="sm">
             View and track deductions across invoices. Use filters to analyze specific deduction types.
           </Text>
+          <Text size="sm" c="dimmed" fw={500}>
+                  Number of invoices available : {filtered.length}
+              </Text>
         </Stack>
         <Button
           variant="light"
@@ -307,7 +364,8 @@ export default function DeductionsPage() {
             value={deductionTypes}
             onChange={handleDeductionTypeChange}
             searchable
-            clearable
+            clearable={deductionTypes.length > 1}
+
             placeholder={deductionTypes.length > 0 ? "" : "Select deductions"}
             w={250}
             renderOption={renderMultiSelectOption}
@@ -348,6 +406,9 @@ export default function DeductionsPage() {
           onClearFilters={handleClearFilters}
           noWrap
         />
+        <Button variant="outline" onClick={handleExport} leftSection={<IconDownload size={14} />}>
+            Export
+        </Button>
       </Group>
       {loading ? (
         <Loader />

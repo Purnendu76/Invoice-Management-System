@@ -400,9 +400,14 @@ export default function Admin_invoice() {
   });
 
   // Export
+  // Export
   const handleExport = () => {
     try {
-      const exportData = (filteredInvoices || []).map((inv) => ({
+      const sourceData = selectedRows.length > 0 
+        ? (filteredInvoices || []).filter(inv => selectedRows.includes(inv.id))
+        : (filteredInvoices || []);
+
+      const exportData = sourceData.map((inv) => ({
         "Project": Array.isArray(inv.project) ? inv.project.join(", ") : inv.project ?? "",
         "Mode of Project": inv.modeOfProject ?? "",
         "State": inv.state ?? "",
@@ -629,13 +634,27 @@ export default function Admin_invoice() {
 
   return (
     <Stack>
-      <Stack gap="xs" mb="md">
-        <Title order={2}>Admin Invoice</Title>
-        <Text c="dimmed" size="sm">
-          Manage, track, and update invoices from this dashboard.
-        </Text>
-        <Text c="dimmed" >Number of Invoices: <span style={{color:'red',width:'30px'}}>{filteredInvoices.length}</span></Text>
-      </Stack>
+      <Group justify="space-between" align="flex-start" mb="md">
+        <Stack gap="xs">
+          <Title order={2}>Admin Invoice</Title>
+          <Text c="dimmed" size="sm">
+            Manage, track, and update invoices from this dashboard.
+          </Text>
+          {/* <Text c="dimmed" >Number of Invoices: <span style={{color:'red',width:'30px'}}>{filteredInvoices.length}</span></Text> */}
+          <Text size="sm" c="dimmed" fw={500}>
+                  Number of invoices available : {filteredInvoices.length}
+              </Text>
+        </Stack>
+        {selectedRows.length > 0 && (
+            <Button
+              color="red"
+              variant="outline"
+              onClick={handleDeleteSelected}
+            >
+              Delete Selected ({selectedRows.length})
+            </Button>
+        )}
+      </Group>
 
       <Group justify="space-between">
         <Group gap="sm">
@@ -671,29 +690,18 @@ export default function Admin_invoice() {
         </Group>
 
         <Group>
-          {selectedRows.length > 0 ? (
-            <Button
-              color="red"
-              variant="outline"
-              onClick={handleDeleteSelected}
-            >
-              Delete Selected ({selectedRows.length})
-            </Button>
-          ) : (
-            <>
-              <Button variant="outline" onClick={() => setImportModalOpen(true)} leftSection={<IconUpload size={14} />}>
-                Import 
-              </Button>
+          
+          <Button variant="outline" onClick={() => setImportModalOpen(true)} leftSection={<IconUpload size={14} />}>
+            Import 
+          </Button>
 
-              <Button variant="outline" onClick={handleExport} leftSection={<IconDownload size={14} />}>
-                Export
-              </Button>
+          <Button variant="outline" onClick={handleExport} leftSection={<IconDownload size={14} />}>
+            Export
+          </Button>
 
-              <Button leftSection={<IconPlus size={16} />} onClick={handleNew}>
-                New Invoice
-              </Button>
-            </>
-          )}
+          <Button leftSection={<IconPlus size={16} />} onClick={handleNew}>
+            New Invoice
+          </Button>
         </Group>
       </Group>
 

@@ -2,7 +2,7 @@ import {
   IconDeviceDesktopAnalytics,
   IconFileInvoice,
   IconGauge,
-  
+  IconMenu2, // Added for toggle
   IconLogout,
   IconUsers,
 } from "@tabler/icons-react";
@@ -25,11 +25,18 @@ function parseJwt(token: string | undefined) {
   }
 }
 
-export default function NavbarNested() {
+// Define props interface
+interface NavbarNestedProps {
+  collapsed?: boolean;
+  onToggle?: () => void;
+}
+
+export default function NavbarNested({ collapsed = false, onToggle }: NavbarNestedProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const role = getUserRole();
   const computedColorScheme = useComputedColorScheme('light');
+  // Internal state removed in favor of props
 
   const token = Cookies.get("token");
   const user = parseJwt(token); // ✅ Decode token
@@ -81,7 +88,7 @@ const handleLogout = () => {
     (link) => link.path === location.pathname
   )?.label;
 
-  // Sidebar links: icon only
+  // Sidebar links: icon only (used when collapsed)
   const mainLinks = mainLinksData.map((link) => {
     const Icon = link.icon;
     return (
@@ -97,10 +104,15 @@ const handleLogout = () => {
           className={({ isActive }) =>
             `${classes.mainLink} ${isActive ? classes.mainLinkActive : ""}`
           }
+          style={({ isActive }) => ({
+            width: "100%", // Fit container
+            justifyContent: "center",
+            marginBottom: 4,
+            background: isActive ? "var(--mantine-color-blue-light)" : "transparent",
+            color: isActive ? "var(--mantine-color-blue-light-color)" : "inherit",
+          })}
         >
-          <UnstyledButton>
-            <Icon size={24} stroke={2} />
-          </UnstyledButton>
+          <Icon size={24} stroke={2} />
         </NavLink>
       </Tooltip>
     );
@@ -135,7 +147,10 @@ const handleLogout = () => {
   });
 
   return (
-    <nav className={classes.navbar}>
+    <nav 
+      className={classes.navbar}
+      // Fixed positioning removed; AppShell handles layout now
+    >
       <div className={classes.wrapper}>
         {!hideAside && (
           <div className={classes.aside}>
@@ -148,61 +163,116 @@ const handleLogout = () => {
 
         <div className={classes.main} style={{ display: "flex", flexDirection: "column", height: "100%" }}>
           {/* Header Section */}
+          {/* Header Section */}
           <div style={{
-            padding: "10px",
+            padding: collapsed ? "10px 0" : "10px",
             background: computedColorScheme === 'dark' ? 'var(--mantine-color-dark-6)' : '#fff',
             borderBottom: computedColorScheme === 'dark' ? '1px solid var(--mantine-color-dark-4)' : '1px solid #e3e8ee',
-            marginBottom: 8
+            marginBottom: 8,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: collapsed ? "center" : "space-between"
           }}>
-            <div
-              style={{ display: "flex", alignItems: "center", minHeight: 48, cursor: "pointer" }}
-              onClick={() => navigate('/dashboard-2')}
+            {!collapsed && (
+              <div
+                style={{ display: "flex", alignItems: "center", minHeight: 48, cursor: "pointer", flex: 1 }}
+                onClick={() => navigate('/dashboard-2')}
+              >
+                <Image
+                  src="https://annuprojects.com/wp-content/uploads/2024/03/logo.png"
+                  alt="Annu Logo"
+                  height={26}
+                  width={26}
+                  fit="contain"
+                  style={{width: 'auto', marginRight: 10}}
+                />
+                <span style={{ 
+                  fontWeight: 500, 
+                  fontSize: 20, 
+                  letterSpacing: 0.5, 
+                  lineHeight: 1, 
+                  color: computedColorScheme === 'dark' ? '#fff' : '#000',
+                  whiteSpace: "nowrap"
+                }}>
+                  Annu Projects
+                </span>
+              </div>
+            )}
+            
+            {/* Collapse Toggle Button */}
+            <UnstyledButton 
+              onClick={onToggle} 
+              style={{ 
+                padding: 4, 
+                display: "flex", 
+                alignItems: "center", 
+                justifyContent: "center",
+                color: "var(--mantine-color-dimmed)" 
+              }}
             >
-              <Image
-                src="https://annuprojects.com/wp-content/uploads/2024/03/logo.png"
-                alt="Annu Logo"
-                height={26}
-                width={26}
-                fit="contain"
-                // radius={8}
-                style={{width: '20%'}}
-              />
-              <span style={{ 
-                fontWeight: 500, 
-                fontSize: 20, 
-                letterSpacing: 0.5, 
-                lineHeight: 1, 
-                color: computedColorScheme === 'dark' ? '#fff' : '#000' 
-              }}>
-                Annu Projects Ltd.
-              </span>
-            </div>
+              <IconMenu2 size={20} />
+            </UnstyledButton>
           </div>
-          <div style={{ padding: "0 1.5rem 0.5rem 1.5rem" }}>
-            {links}
+
+          {/* Links Section */}
+          <div style={{ 
+            padding: collapsed ? "0" : "0 1.5rem 0.5rem 1.5rem",
+            flex: 1,
+            overflowY: "auto",
+            display: "flex",
+            flexDirection: "column",
+            gap: 4
+          }}>
+            {collapsed ? mainLinks : links}
           </div>
 
           {/* Beautiful bottom section: logo, username, role, logout with icon */}
-          <div style={{ marginTop: "auto", padding: "1.2rem", textAlign: "center", borderTop: "1px solid #e3e8ee" }}>
-            <div style={{ marginBottom: 10, display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
-              <MantineLogo type="mark" size={28} style={{ marginBottom: 2 }} />
-              <div style={{ fontWeight: 600, fontSize: 18 }}>{userName}</div>
-              <div style={{ fontSize: 14, fontWeight: 600, color: '#91ADC8', marginBottom: 2 }}>{projectRole}</div>
-            </div>
+          <div style={{ 
+            marginTop: "auto", 
+            padding: collapsed ? "1rem 0" : "1.2rem", 
+            textAlign: "center", 
+            borderTop: "1px solid #e3e8ee" 
+          }}>
+            {!collapsed ? (
+              <>
+                <div style={{ marginBottom: 10, display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+                  <MantineLogo type="mark" size={24} style={{ marginBottom: 2 }} />
+                  <div style={{ fontWeight: 600, fontSize: 18 }}>{userName}</div>
+                  <div style={{ fontSize: 14, fontWeight: 600, color: '#91ADC8', marginBottom: 2 }}>{projectRole}</div>
+                </div>
 
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}>
-              <Button
-                variant="outline"
-                color="red"
-                size="sm"
-                onClick={handleLogout}
-                leftSection={<IconLogout size={16} style={{ marginRight: 4 }} />}
-                style={{ fontWeight: 500, letterSpacing: 0.2, padding: "8px 18px", borderRadius: 8 }}
-              >
-                Logout
-              </Button>
-              <ThemeToggle />
-            </div>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}>
+                  <Button
+                    variant="outline"
+                    color="red"
+                    size="sm"
+                    onClick={handleLogout}
+                    leftSection={<IconLogout size={10} style={{ marginRight: 4 }} />}
+                    style={{ fontWeight: 500, letterSpacing: 0.2, padding: "8px 18px", borderRadius: 8 }}
+                  >
+                    Logout
+                  </Button>
+                  <ThemeToggle />
+                </div>
+              </>
+            ) : (
+              // Collapsed Footer
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 15 }}>
+                 <Tooltip label={userName} position="right" withArrow>
+                    <div style={{cursor: "default"}}>
+                      <MantineLogo type="mark" size={24} />
+                    </div>
+                 </Tooltip>
+                 <Tooltip label="Logout" position="right" withArrow>
+                    <UnstyledButton onClick={handleLogout} style={{ color: "var(--mantine-color-red-6)" }}>
+                      <IconLogout size={24} />
+                    </UnstyledButton>
+                 </Tooltip>
+                 <div style={{ display: 'flex', justifyContent: 'center' }}>
+                    <ThemeToggle />
+                 </div>
+              </div>
+            )}
           </div>
         </div>
       </div>
